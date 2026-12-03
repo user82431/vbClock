@@ -116,8 +116,10 @@ namespace VbClock
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsGeneralAutofillEnabled = false;
             settings.IsSwipeNavigationEnabled = false;
+            settings.AreHostObjectsAllowed = false;
 
             core.DocumentTitleChanged += OnDocumentTitleChanged;
+            core.NavigationStarting += OnNavigationStarting;
             core.NewWindowRequested += OnNewWindowRequested;
             core.PermissionRequested += OnPermissionRequested;
             core.ProcessFailed += OnProcessFailed;
@@ -171,12 +173,47 @@ namespace VbClock
             }
         }
 
+        private static bool IsTrustedAppUri(string uri)
+        {
+            if (string.IsNullOrEmpty(uri))
+            {
+                return false;
+            }
+
+            return uri.StartsWith("https://" + VirtualHost + "/", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(uri, "https://" + VirtualHost, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsSafeExternalUri(string uri)
+        {
+            Uri parsed;
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out parsed))
+            {
+                return false;
+            }
+
+            return parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp;
+        }
+
+        private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            // Allow only the app's own virtual-host pages. Block unexpected navigations.
+            if (!IsTrustedAppUri(e.Uri))
+            {
+                e.Cancel = true;
+            }
+        }
+
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             e.Handled = true;
             try
             {
-                Process.Start(e.Uri);
+                // Only open safe web links in the user's default browser. Never launch file/custom protocols.
+                if (IsSafeExternalUri(e.Uri))
+                {
+                    Process.Start(e.Uri);
+                }
             }
             catch
             {
@@ -200,6 +237,12 @@ namespace VbClock
         {
             try
             {
+                // Accept messages only from the app's own page.
+                if (!IsTrustedAppUri(e.Source))
+                {
+                    return;
+                }
+
                 JavaScriptSerializer serializer = new JavaScriptSerializer();
                 Dictionary<string, object> message =
                     serializer.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);

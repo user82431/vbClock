@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
 $version = '1.0.4370.26'
+$webView2Sha512 = 'EB2FAF9A00433FFD5879266242DF494528F7C397DF7622FFBAEFD2C08437852832BEA727446BA784EBF01861B958EAC3A75E741BA30FF098D11BC02D5B9159E7'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $libDir = Join-Path $root 'lib'
 $icon = Join-Path $root 'assets\vbclock.ico'
@@ -33,9 +34,24 @@ if (-not (Test-Path $coreDll) -or -not (Test-Path $formsDll) -or -not (Test-Path
     $expanded = Join-Path $buildDir 'webview2'
     New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 
-    if (-not (Test-Path $package)) {
+    $needsDownload = -not (Test-Path $package)
+    if (-not $needsDownload) {
+        $actualHash = (Get-FileHash -Path $package -Algorithm SHA512).Hash
+        if ($actualHash -ne $webView2Sha512) {
+            Write-Warning "WebView2 package hash mismatch; re-downloading."
+            Remove-Item -Force $package
+            if (Test-Path $expanded) { Remove-Item -Recurse -Force $expanded }
+            $needsDownload = $true
+        }
+    }
+    if ($needsDownload) {
         $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg"
         Invoke-WebRequest -Uri $url -OutFile $package -UseBasicParsing -TimeoutSec 180
+        $actualHash = (Get-FileHash -Path $package -Algorithm SHA512).Hash
+        if ($actualHash -ne $webView2Sha512) {
+            Remove-Item -Force $package -ErrorAction SilentlyContinue
+            throw "WebView2 package hash verification failed."
+        }
     }
     if (-not (Test-Path $expanded)) {
         Expand-Archive -Path $package -DestinationPath $expanded -Force

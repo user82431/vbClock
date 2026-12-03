@@ -4,6 +4,12 @@ dist/
 lib/
 tempclean/
 
+# Built binaries (distributed via GitHub Releases)
+/vbClock.exe
+/Microsoft.Web.WebView2.Core.dll
+/Microsoft.Web.WebView2.WinForms.dll
+/WebView2Loader.dll
+
 # OS/editor noise
 .DS_Store
 Thumbs.db
