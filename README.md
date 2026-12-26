@@ -17,7 +17,7 @@ everything your own. It is a **desktop app**, not a website.
 - **Analog clock** — clean, readable face with customizable hands, numerals, ticks, ring, size, and second-hand behavior.
 - **Country / time zone clock** — follow local time, pick from curated world time zones, or set a custom UTC offset.
 - **Digital time & date** — optional digital readout with 12/24-hour format and date display.
-- **Alarms** — create alarms with labels, repeat days, per-alarm sounds, snooze, and a ringing overlay.
+- **Alarms** - create one-time alarms for a specific date or weekly alarms with repeat days, labels, per-alarm sounds, snooze, and a ringing overlay.
 - **Timer** — countdown timer with presets, progress ring, pause/resume/reset, and completion alert.
 - **Settings** — customize practically everything:
   - Appearance: light/dark theme, accent color, background, font, corner roundness, density, reduced motion
@@ -43,7 +43,7 @@ repository access is required).
 `SHA256SUMS.txt` on each release lists the digest of every asset.
 
 - **Alarms and timers ring only while vbClock is running.**
-- The Windows installer is not code-signed, so SmartScreen may warn before running it.
+- The Windows installer is not code-signed, so SmartScreen may warn before running it. Verify the SHA-256 against `SHA256SUMS.txt`, or clear the download flag with `Unblock-File -LiteralPath "$env:USERPROFILE\Downloads\vbClock-Setup.exe"` before running it.
 - Uninstalling removes the program, shortcuts and registration but keeps your
   settings and alarms.
 - The v1 release (`vbClock v1`, `vbClock-v1-win-x64.zip`) is left untouched for
@@ -139,9 +139,9 @@ npm run dist:linux            # builds dist/linux/*.deb, *.rpm and *.AppImage
 On a Linux machine, the package tests can be run directly:
 
 ```bash
-bash packaging/linux/test-deb.sh dist/linux/vbClock-2.0.0-amd64.deb 2.0.0
-bash packaging/linux/test-appimage.sh dist/linux/vbClock-2.0.0-x86_64.AppImage
-bash packaging/linux/test-containers.sh 2.0.0   # needs Docker; Ubuntu 24.04 + Fedora 42 containers
+bash packaging/linux/test-deb.sh dist/linux/vbClock-2.1.0-amd64.deb 2.1.0
+bash packaging/linux/test-appimage.sh dist/linux/vbClock-2.1.0-x86_64.AppImage
+bash packaging/linux/test-containers.sh 2.1.0   # needs Docker; Ubuntu 24.04 + Fedora 42 containers
 ```
 
 The Electron shell serves `app/` through a privileged `app://vbclock` scheme,
@@ -156,15 +156,16 @@ so alarms and timers keep running while minimised.
 
 - **`workflow_dispatch`** — builds and tests everything and uploads artifacts
   without creating a release (dry run).
-- **Tag push `v*`** — additionally verifies that the tag matches `VERSION`,
+- **Tag push `v*`** - additionally verifies that the tag matches `VERSION`,
   refuses to overwrite an existing release, generates `SHA256SUMS.txt` and
-  publishes **vbClock v2** for tag `v2.0.0` with:
-  `vbClock-Setup.exe`, `vbClock-2.0.0-amd64.deb`, `vbClock-2.0.0-x86_64.rpm`,
-  `vbClock-2.0.0-x86_64.AppImage` and `SHA256SUMS.txt`.
+  publishes **vbClock v2.1.0** for tag `v2.1.0` with:
+  `vbClock-Setup.exe`, `vbClock-2.1.0-amd64.deb`, `vbClock-2.1.0-x86_64.rpm`,
+  `vbClock-2.1.0-x86_64.AppImage` and `SHA256SUMS.txt`. The earlier `v2.0.0`
+  release stays available unchanged.
 
 Jobs:
 
-1. **Version and configuration checks** — `tests/check-version.mjs`.
+1. **Version and configuration checks** - `tests/check-version.mjs` and `tests/alarms.test.mjs`.
 2. **Windows** — builds the app and installer, verifies the WebView2 runtime
    signature/hash, installs, launches normally, runs the UI smoke test,
    reinstalls, uninstalls and checks data preservation.

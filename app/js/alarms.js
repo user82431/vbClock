@@ -2,18 +2,53 @@
 
 'use strict';
 
+function parseAlarmDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return { year, month, day, weekday: date.getDay() };
+}
+
+function formatAlarmDate(value) {
+  const parsed = parseAlarmDate(value);
+  if (!parsed) return '';
+  return `${WEEKDAYS_SHORT[parsed.weekday]}, ${MONTHS[parsed.month - 1]} ${parsed.day}, ${parsed.year}`;
+}
+
+function alarmDateKey(parts) {
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+}
+
+function isDatedAlarmExpired(alarm, parts) {
+  if (!alarm.date) return false;
+  const today = alarmDateKey(parts);
+  if (alarm.date < today) return true;
+  if (alarm.date > today) return false;
+  return alarm.time <= `${pad(parts.h)}:${pad(parts.m)}`;
+}
+
 function sanitizeAlarms(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((a) => a && typeof a.time === 'string' && /^\d{2}:\d{2}$/.test(a.time))
-    .map((a) => ({
-      id: String(a.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
-      time: a.time,
-      label: String(a.label || '').slice(0, 40),
-      days: Array.isArray(a.days) ? a.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [],
-      enabled: a.enabled !== false,
-      sound: SOUND_NAMES.some(([id]) => id === a.sound) ? a.sound : 'default',
-    }));
+    .map((a) => {
+      const days = Array.isArray(a.days) ? a.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+      const date = days.length === 0 && parseAlarmDate(a.date) ? a.date : '';
+      return {
+        id: String(a.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+        time: a.time,
+        label: String(a.label || '').slice(0, 40),
+        days,
+        date,
+        enabled: a.enabled !== false,
+        sound: SOUND_NAMES.some(([id]) => id === a.sound) ? a.sound : 'default',
+      };
+    });
 }
 
 let alarms = sanitizeAlarms(loadJSON(KEY_ALARMS, []));
@@ -22,8 +57,15 @@ function saveAlarms() {
   saveJSON(KEY_ALARMS, alarms);
 }
 
-function repeatSummary(days) {
-  if (!days.length) return 'Once';
+function repeatSummary(alarm) {
+  const days = alarm.days || [];
+  if (!days.length) {
+    if (alarm.date) {
+      const formatted = formatAlarmDate(alarm.date);
+      return formatted ? `Once · ${formatted}` : 'Once';
+    }
+    return 'Once';
+  }
   if (days.length === 7) return 'Every day';
   const sorted = [...days].sort((a, b) => a - b);
   if (sorted.length === 5 && sorted.every((d) => d >= 1 && d <= 5)) return 'Weekdays';
@@ -72,7 +114,7 @@ function renderAlarms() {
 
     const meta = h('div', 'alarm-meta');
     meta.append(h('span', 'alarm-label', alarm.label || 'Alarm'));
-    meta.append(h('span', 'alarm-repeat', repeatSummary(alarm.days)));
+    meta.append(h('span', 'alarm-repeat', repeatSummary(alarm)));
     main.append(meta);
     item.append(main);
 
@@ -103,6 +145,54 @@ function renderAlarms() {
 
 function initAlarmForm() {
   const picker = $('#dayPicker');
+  const dateInput = $('#alarmDate');
+  const modeGroup = $('#repeatMode');
+  let repeatMode = 'once';
+
+  function updateRepeatHint() {
+    const hint = $('#repeatHint');
+    if (!hint) return;
+    const selected = $$('#dayPicker button[aria-pressed="true"]')
+      .map((b) => WEEKDAYS_SHORT[Number(b.dataset.day)]);
+    hint.textContent = selected.length
+      ? `Repeats ${selected.join(', ')}. Click a day to toggle it.`
+      : 'Pick at least one day, or switch to Once.';
+  }
+
+  function updateDateBounds() {
+    if (!dateInput) return;
+    const today = alarmDateKey(getLiveParts(Date.now()));
+    dateInput.min = today;
+    if (!dateInput.value) dateInput.value = today;
+  }
+
+  function setRepeatMode(mode) {
+    repeatMode = mode === 'weekly' ? 'weekly' : 'once';
+    $$('#repeatMode [data-repeat-mode]').forEach((button) => {
+      const active = button.dataset.repeatMode === repeatMode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    const onceFields = $('#onceFields');
+    const weeklyFields = $('#weeklyFields');
+    if (onceFields) onceFields.hidden = repeatMode !== 'once';
+    if (weeklyFields) weeklyFields.hidden = repeatMode !== 'weekly';
+    if (dateInput) dateInput.required = repeatMode === 'once';
+    updateRepeatHint();
+  }
+
+  if (modeGroup) {
+    modeGroup.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-repeat-mode]');
+      if (!button) return;
+      setRepeatMode(button.dataset.repeatMode);
+    });
+  }
+
+  if (dateInput) {
+    dateInput.addEventListener('focus', updateDateBounds);
+  }
+
   if (picker) {
     picker.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-day]');
@@ -110,16 +200,12 @@ function initAlarmForm() {
       const on = button.getAttribute('aria-pressed') !== 'true';
       button.setAttribute('aria-pressed', String(on));
       button.classList.toggle('is-on', on);
-      const selected = $$('#dayPicker button[aria-pressed="true"]')
-        .map((b) => WEEKDAYS_SHORT[Number(b.dataset.day)]);
-      const hint = $('#repeatHint');
-      if (hint) {
-        hint.textContent = selected.length
-          ? `Repeats ${selected.join(', ')}. Click a day to toggle it.`
-          : 'Leave all off for a one-time alarm.';
-      }
+      updateRepeatHint();
     });
   }
+
+  updateDateBounds();
+  setRepeatMode('once');
 
   const form = $('#alarmForm');
   if (!form) return;
@@ -132,14 +218,37 @@ function initAlarmForm() {
       return;
     }
     const label = $('#alarmLabel').value.trim();
-    const days = $$('#dayPicker button[aria-pressed="true"]').map((b) => Number(b.dataset.day));
     const sound = $('#alarmSound').value;
+    let days = [];
+    let date = '';
+
+    if (repeatMode === 'once') {
+      date = dateInput ? dateInput.value : '';
+      if (!parseAlarmDate(date)) {
+        toast('Pick a date for the alarm.');
+        return;
+      }
+      const parts = getLiveParts(Date.now());
+      const today = alarmDateKey(parts);
+      const nowTime = `${pad(parts.h)}:${pad(parts.m)}`;
+      if (date < today || (date === today && time <= nowTime)) {
+        toast('Pick a date and time in the future.');
+        return;
+      }
+    } else {
+      days = $$('#dayPicker button[aria-pressed="true"]').map((b) => Number(b.dataset.day));
+      if (!days.length) {
+        toast('Pick at least one day, or switch to Once.');
+        return;
+      }
+    }
 
     alarms.push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       time,
       label,
       days,
+      date,
       enabled: true,
       sound,
     });
@@ -148,7 +257,9 @@ function initAlarmForm() {
 
     $('#alarmLabel').value = '';
     $('#alarmLabel').blur();
-    toast(`Alarm set for ${formatAlarmTime(time)}.`);
+    toast(date
+      ? `Alarm set for ${formatAlarmTime(time)} on ${formatAlarmDate(date)}.`
+      : `Alarm set for ${formatAlarmTime(time)}.`);
   });
 }
 
@@ -161,6 +272,11 @@ function initAlarmList() {
     if (!toggle) return;
     const alarm = alarms.find((a) => a.id === toggle.dataset.alarmToggle);
     if (!alarm) return;
+    if (toggle.checked && isDatedAlarmExpired(alarm, getLiveParts(Date.now()))) {
+      toggle.checked = false;
+      toast('That alarm date has already passed.');
+      return;
+    }
     alarm.enabled = toggle.checked;
     saveAlarms();
     renderAlarms();
@@ -187,10 +303,32 @@ function checkAlarms(parts) {
   lastAlarmMinute = minuteKey;
 
   const hhmm = `${pad(parts.h)}:${pad(parts.m)}`;
+  const today = alarmDateKey(parts);
   let changed = false;
 
   alarms.forEach((alarm) => {
-    if (!alarm.enabled || alarm.time !== hhmm) return;
+    if (!alarm.enabled) return;
+
+    if (alarm.date) {
+      if (alarm.date === today && alarm.time === hhmm) {
+        alarm.enabled = false;
+        changed = true;
+        enqueueRing({
+          kind: 'alarm',
+          title: alarm.label || 'Alarm',
+          sub: `${formatAlarmTime(alarm.time)} · ${repeatSummary(alarm)}`,
+          sound: alarm.sound === 'default' ? settings.alarmSound : alarm.sound,
+        });
+        return;
+      }
+      if (alarm.date < today || (alarm.date === today && alarm.time < hhmm)) {
+        alarm.enabled = false;
+        changed = true;
+      }
+      return;
+    }
+
+    if (alarm.time !== hhmm) return;
     if (alarm.days.length && !alarm.days.includes(parts.weekday)) return;
 
     if (!alarm.days.length) {
@@ -201,7 +339,7 @@ function checkAlarms(parts) {
     enqueueRing({
       kind: 'alarm',
       title: alarm.label || 'Alarm',
-      sub: `${formatAlarmTime(alarm.time)} · ${repeatSummary(alarm.days)}`,
+      sub: `${formatAlarmTime(alarm.time)} · ${repeatSummary(alarm)}`,
       sound: alarm.sound === 'default' ? settings.alarmSound : alarm.sound,
     });
   });

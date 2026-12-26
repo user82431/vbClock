@@ -528,9 +528,20 @@ button {
   flex: 1;
 }
 
+.repeat-mode {
+  align-self: flex-start;
+}
+
+.repeat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .input,
 .field input[type="text"],
 .field input[type="time"],
+.field input[type="date"],
 .field select,
 .time-input input {
   width: 100%;

@@ -56,7 +56,8 @@ const installer = read('packaging/windows/vbClock.iss');
 assert.ok(installer.includes(`#define MyAppVersion "${version}"`), 'vbClock.iss default MyAppVersion must match VERSION');
 assert.ok(installer.includes('OutputBaseFilename=vbClock-Setup'), 'Windows installer output name must be vbClock-Setup');
 
-const notes = read('.github/RELEASE_NOTES_v2.md');
+const notes = read('.github/RELEASE_NOTES_v2.1.md');
 assert.ok(!/v1\.zip/i.test(notes), 'release notes must not reference the v1 ZIP');
+assert.ok(notes.includes(`vbClock ${version}`), 'release notes must mention the current version');
 
 console.log(`Version checks passed for vbClock ${version} (assembly ${assemblyVersion}).`);
