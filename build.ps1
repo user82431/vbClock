@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
-$version = '1.0.4370.26'
+$webView2Version = '1.0.4370.26'
 $webView2Sha512 = 'EB2FAF9A00433FFD5879266242DF494528F7C397DF7622FFBAEFD2C08437852832BEA727446BA784EBF01861B958EAC3A75E741BA30FF098D11BC02D5B9159E7'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $libDir = Join-Path $root 'lib'
@@ -45,7 +45,7 @@ if (-not (Test-Path $coreDll) -or -not (Test-Path $formsDll) -or -not (Test-Path
         }
     }
     if ($needsDownload) {
-        $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg"
+        $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webView2Version/microsoft.web.webview2.$webView2Version.nupkg"
         Invoke-WebRequest -Uri $url -OutFile $package -UseBasicParsing -TimeoutSec 180
         $actualHash = (Get-FileHash -Path $package -Algorithm SHA512).Hash
         if ($actualHash -ne $webView2Sha512) {

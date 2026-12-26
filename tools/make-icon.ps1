@@ -92,3 +92,12 @@ $bw.Close()
 $fs.Close()
 
 Write-Output "Wrote $outFile"
+
+# PNG icons for the Linux (Electron) shell and freedesktop launchers.
+$linuxIconDir = Join-Path $root 'linux\icons'
+New-Item -ItemType Directory -Force -Path $linuxIconDir | Out-Null
+foreach ($size in @(16, 24, 32, 48, 64, 128, 256, 512)) {
+    $pngBytes = New-ClockPng $size
+    [System.IO.File]::WriteAllBytes((Join-Path $linuxIconDir "${size}x${size}.png"), $pngBytes)
+}
+Write-Output "Wrote Linux icons to $linuxIconDir"

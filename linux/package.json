@@ -1,0 +1,144 @@
+{
+  "name": "vbclock",
+  "productName": "vbClock",
+  "version": "2.0.0",
+  "description": "A minimal, fully customizable clock, alarm and timer app.",
+  "main": "main.js",
+  "desktopName": "vbClock.desktop",
+  "author": {
+    "name": "user82431",
+    "email": "user82431@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "private": true,
+  "homepage": "https://github.com/user82431/vbClock",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "smoke": "electron . --smoke-test",
+    "dist:linux": "electron-builder --linux deb rpm AppImage --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.user82431.vbclock",
+    "productName": "vbClock",
+    "copyright": "Copyright © 2026 user82431",
+    "asar": true,
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "buildDependenciesFromSource": false,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "directories": {
+      "output": "../dist/linux",
+      "buildResources": "icons"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "icons/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../app",
+        "to": "app",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../licenses",
+        "to": "licenses",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "../THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
+      }
+    ],
+    "linux": {
+      "executableName": "vbclock",
+      "syncDesktopName": true,
+      "icon": "icons",
+      "category": "Utility",
+      "synopsis": "Minimal customizable clock, alarm and timer",
+      "description": "vbClock is a minimal, fully customizable desktop clock with an analog clock, alarms, a countdown timer and extensive appearance settings.",
+      "vendor": "user82431",
+      "maintainer": "user82431 <user82431@users.noreply.github.com>",
+      "artifactName": "vbClock-${version}-${arch}.${ext}",
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "deb": {
+      "artifactName": "vbClock-${version}-amd64.${ext}",
+      "depends": [
+        "libgtk-3-0 | libgtk-3-0t64",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0 | libatspi2.0-0t64",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libdrm2",
+        "libasound2 | libasound2t64",
+        "libcups2 | libcups2t64",
+        "libxkbcommon0"
+      ]
+    },
+    "rpm": {
+      "artifactName": "vbClock-${version}-x86_64.${ext}",
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libXScrnSaver",
+        "libXtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "libuuid",
+        "libsecret",
+        "mesa-libgbm",
+        "libdrm",
+        "alsa-lib",
+        "cups-libs",
+        "libxkbcommon"
+      ]
+    },
+    "appImage": {
+      "artifactName": "vbClock-${version}-x86_64.${ext}"
+    }
+  }
+}

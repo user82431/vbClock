@@ -21,6 +21,10 @@ namespace VbClock
         private readonly WebView2 webView;
         private readonly Label loadingLabel;
         private readonly string stateFile;
+        private readonly bool smokeTest;
+        private readonly string smokeReportFile;
+        private readonly Timer smokeTimer;
+        private bool smokeCompleted;
 
         private string currentTheme = "light";
         private string currentAccent = "#0067c0";
@@ -28,8 +32,11 @@ namespace VbClock
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        public MainForm()
+        public MainForm(bool smokeTest, string userDataDir, string smokeReportFile)
         {
+            this.smokeTest = smokeTest;
+            this.smokeReportFile = smokeReportFile;
+
             Text = AppTitle;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1040, 760);
@@ -37,6 +44,10 @@ namespace VbClock
             BackColor = Color.FromArgb(243, 243, 243);
             AutoScaleMode = AutoScaleMode.Dpi;
             DoubleBuffered = true;
+            if (smokeTest)
+            {
+                ShowInTaskbar = false;
+            }
             try
             {
                 Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -45,8 +56,9 @@ namespace VbClock
             {
             }
 
-            string appData = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vbClock");
+            string appData = string.IsNullOrWhiteSpace(userDataDir)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vbClock")
+                : Path.GetFullPath(userDataDir);
             Directory.CreateDirectory(appData);
             stateFile = Path.Combine(appData, "window.ini");
             LoadWindowState();
@@ -74,6 +86,14 @@ namespace VbClock
             Controls.Add(webView);
             Controls.Add(loadingLabel);
             loadingLabel.BringToFront();
+
+            if (smokeTest)
+            {
+                smokeTimer = new Timer();
+                smokeTimer.Interval = 30000;
+                smokeTimer.Tick += OnSmokeTimeout;
+                smokeTimer.Start();
+            }
         }
 
         private static Color BackgroundColorForTheme(string theme)
@@ -156,6 +176,122 @@ namespace VbClock
             loadingLabel.Visible = false;
             webView.Visible = true;
             webView.BringToFront();
+
+            if (smokeTest)
+            {
+                VerifySmokeTestAsync();
+            }
+        }
+
+        private void OnSmokeTimeout(object sender, EventArgs e)
+        {
+            FailSmoke("The interface did not load within 30 seconds.");
+        }
+
+        private async void VerifySmokeTestAsync()
+        {
+            if (smokeCompleted)
+            {
+                return;
+            }
+
+            try
+            {
+                const string script =
+                    "(function () {" +
+                    "  var storeOk = false;" +
+                    "  try {" +
+                    "    localStorage.setItem('vbclock.smoke', '1');" +
+                    "    storeOk = localStorage.getItem('vbclock.smoke') === '1';" +
+                    "    localStorage.removeItem('vbclock.smoke');" +
+                    "  } catch (err) { storeOk = false; }" +
+                    "  return {" +
+                    "    title: document.title," +
+                    "    pageTitle: (document.querySelector('#pageTitle') || {}).textContent || ''," +
+                    "    railButtons: document.querySelectorAll('.rail-btn[data-view]').length," +
+                    "    clock: !!document.querySelector('#analogClock')," +
+                    "    settingsRows: document.querySelectorAll('#settingsRoot .setting-row').length," +
+                    "    storage: storeOk," +
+                    "    bridge: !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage)" +
+                    "  };" +
+                    "})()";
+
+                string raw = await webView.CoreWebView2.ExecuteScriptAsync(script);
+                JavaScriptSerializer serializer = new JavaScriptSerializer();
+                Dictionary<string, object> result = serializer.Deserialize<Dictionary<string, object>>(raw);
+                if (result == null)
+                {
+                    throw new InvalidOperationException("The interface returned no verification data.");
+                }
+
+                bool ok = Convert.ToString(result["title"]) == AppTitle &&
+                    Convert.ToString(result["pageTitle"]) == "Clock" &&
+                    Convert.ToInt32(result["railButtons"]) == 4 &&
+                    Convert.ToBoolean(result["clock"]) &&
+                    Convert.ToInt32(result["settingsRows"]) > 0 &&
+                    Convert.ToBoolean(result["storage"]) &&
+                    Convert.ToBoolean(result["bridge"]);
+                if (!ok)
+                {
+                    throw new InvalidOperationException("The interface did not pass its smoke checks: " + raw);
+                }
+
+                smokeCompleted = true;
+                if (smokeTimer != null)
+                {
+                    smokeTimer.Stop();
+                }
+                WriteSmokeReport("{\"ok\":true,\"details\":" + raw + "}");
+                Environment.ExitCode = 0;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                FailSmoke(ex);
+            }
+        }
+
+        private void FailSmoke(Exception error)
+        {
+            FailSmoke(error != null ? error.Message : "Unknown smoke-test failure.");
+        }
+
+        private void FailSmoke(string message)
+        {
+            if (smokeCompleted)
+            {
+                return;
+            }
+
+            smokeCompleted = true;
+            if (smokeTimer != null)
+            {
+                smokeTimer.Stop();
+            }
+            WriteSmokeReport("{\"ok\":false,\"error\":" + new JavaScriptSerializer().Serialize(message) + "}");
+            Environment.ExitCode = 1;
+            Close();
+        }
+
+        private void WriteSmokeReport(string json)
+        {
+            if (string.IsNullOrEmpty(smokeReportFile))
+            {
+                return;
+            }
+
+            try
+            {
+                string directory = Path.GetDirectoryName(smokeReportFile);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+                File.WriteAllText(smokeReportFile, json, new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
         }
 
         private void OnDocumentTitleChanged(object sender, object e)
@@ -416,12 +552,34 @@ namespace VbClock
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            SaveWindowState();
+            if (smokeTest)
+            {
+                if (!smokeCompleted)
+                {
+                    smokeCompleted = true;
+                    if (smokeTimer != null)
+                    {
+                        smokeTimer.Stop();
+                    }
+                    WriteSmokeReport("{\"ok\":false,\"error\":\"The window closed before the smoke test finished.\"}");
+                    Environment.ExitCode = 1;
+                }
+            }
+            else
+            {
+                SaveWindowState();
+            }
             base.OnFormClosing(e);
         }
 
         private void ShowFatal(Exception error)
         {
+            if (smokeTest)
+            {
+                FailSmoke(error);
+                return;
+            }
+
             string message = "vbClock could not start.\r\n\r\n" + error.Message +
                 "\r\n\r\nvbClock uses the Microsoft Edge WebView2 Runtime included with Windows 10 and 11. " +
                 "If it is missing, install it from https://developer.microsoft.com/microsoft-edge/webview2/";

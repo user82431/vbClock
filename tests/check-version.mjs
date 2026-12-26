@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+/* Verifies that every version declaration and packaging target stays in sync. */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8').replace(/\r\n/g, '\n');
+
+const version = read('VERSION').trim();
+assert.match(version, /^\d+\.\d+\.\d+$/, 'VERSION must be major.minor.patch');
+const assemblyVersion = `${version}.0`;
+
+const assemblyInfo = read('src/AssemblyInfo.cs');
+assert.ok(
+  assemblyInfo.includes(`[assembly: AssemblyVersion("${assemblyVersion}")]`),
+  `src/AssemblyInfo.cs AssemblyVersion must be ${assemblyVersion}`,
+);
+assert.ok(
+  assemblyInfo.includes(`[assembly: AssemblyFileVersion("${assemblyVersion}")]`),
+  `src/AssemblyInfo.cs AssemblyFileVersion must be ${assemblyVersion}`,
+);
+
+const manifest = read('src/app.manifest');
+assert.ok(
+  manifest.includes(`<assemblyIdentity version="${assemblyVersion}" name="vbClock.app" />`),
+  `src/app.manifest identity must be ${assemblyVersion}`,
+);
+
+const linuxPackage = JSON.parse(read('linux/package.json'));
+const lockfile = JSON.parse(read('linux/package-lock.json'));
+assert.equal(linuxPackage.version, version, 'linux/package.json version must match VERSION');
+assert.equal(lockfile.version, version, 'linux/package-lock.json version must match VERSION');
+assert.equal(lockfile.packages[''].version, version, 'linux/package-lock.json root package version must match VERSION');
+
+for (const dependency of ['electron', 'electron-builder']) {
+  const range = linuxPackage.devDependencies[dependency];
+  assert.match(range, /^\d+\.\d+\.\d+$/, `${dependency} must be pinned to an exact version`);
+}
+
+const linuxBuild = linuxPackage.build;
+assert.equal(linuxBuild.productName, 'vbClock');
+assert.equal(linuxBuild.appId, 'com.user82431.vbclock');
+assert.equal(linuxPackage.desktopName, 'vbClock.desktop');
+assert.equal(linuxBuild.linux.executableName, 'vbclock');
+assert.equal(linuxBuild.linux.syncDesktopName, true);
+const targets = linuxBuild.linux.target.map((entry) => entry.target).sort();
+assert.deepEqual(targets, ['AppImage', 'deb', 'rpm'], 'Linux targets must be deb, rpm and AppImage');
+assert.equal(linuxBuild.deb.artifactName, 'vbClock-${version}-amd64.${ext}');
+assert.equal(linuxBuild.rpm.artifactName, 'vbClock-${version}-x86_64.${ext}');
+assert.equal(linuxBuild.appImage.artifactName, 'vbClock-${version}-x86_64.${ext}');
+
+const installer = read('packaging/windows/vbClock.iss');
+assert.ok(installer.includes(`#define MyAppVersion "${version}"`), 'vbClock.iss default MyAppVersion must match VERSION');
+assert.ok(installer.includes('OutputBaseFilename=vbClock-Setup'), 'Windows installer output name must be vbClock-Setup');
+
+const notes = read('.github/RELEASE_NOTES_v2.md');
+assert.ok(!/v1\.zip/i.test(notes), 'release notes must not reference the v1 ZIP');
+
+console.log(`Version checks passed for vbClock ${version} (assembly ${assemblyVersion}).`);

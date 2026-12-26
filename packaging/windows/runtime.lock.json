@@ -1,0 +1,11 @@
+{
+  "name": "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+  "url": "https://go.microsoft.com/fwlink/?linkid=2124701",
+  "kind": "Microsoft Edge WebView2 Evergreen Standalone Installer (x64)",
+  "size": 295200992,
+  "sha256": "3676000D661EF2532B384D985C4E508862F3F7C0426A9E7C66895C28D9F0C8AC",
+  "signerSubject": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+  "signerThumbprint": "1C74821BF8D0EC04326C05EAED18ADB3841B44F9",
+  "notAfter": "2027-07-28T20:30:30.0000000Z",
+  "updatedAt": "2026-12-26T09:57:43.9299780Z"
+}

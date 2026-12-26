@@ -203,10 +203,19 @@ function applySettings() {
   if (typeof updateTimerDisplay === 'function' && $('#timerTime')) updateTimerDisplay();
   if (typeof syncSettingVisibility === 'function') syncSettingVisibility();
 
-  // Let the desktop shell match its title bar to the app theme.
+  // Let the Windows shell match its title bar to the app theme.
   if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
     try {
       window.chrome.webview.postMessage({ type: 'state', theme: settings.theme, accent: accent });
+    } catch (err) {
+      /* running in a normal browser */
+    }
+  }
+
+  // Let the Electron (Linux) shell match its window background to the app theme.
+  if (window.vbClock && typeof window.vbClock.setState === 'function') {
+    try {
+      window.vbClock.setState({ theme: settings.theme, accent: accent });
     } catch (err) {
       /* running in a normal browser */
     }

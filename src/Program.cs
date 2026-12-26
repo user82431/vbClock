@@ -10,8 +10,28 @@ namespace VbClock
         private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 
         [STAThread]
-        private static void Main()
+        private static int Main(string[] args)
         {
+            bool smokeTest = false;
+            string userDataDir = null;
+            string smokeReportFile = null;
+
+            foreach (string arg in args)
+            {
+                if (string.Equals(arg, "--smoke-test", StringComparison.OrdinalIgnoreCase))
+                {
+                    smokeTest = true;
+                }
+                else if (arg.StartsWith("--user-data-dir=", StringComparison.OrdinalIgnoreCase))
+                {
+                    userDataDir = arg.Substring("--user-data-dir=".Length).Trim('"');
+                }
+                else if (arg.StartsWith("--smoke-report=", StringComparison.OrdinalIgnoreCase))
+                {
+                    smokeReportFile = arg.Substring("--smoke-report=".Length).Trim('"');
+                }
+            }
+
             try
             {
                 SetCurrentProcessExplicitAppUserModelID("VbClock.Desktop.1");
@@ -22,7 +42,45 @@ namespace VbClock
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+
+            try
+            {
+                Application.Run(new MainForm(smokeTest, userDataDir, smokeReportFile));
+            }
+            catch (Exception ex)
+            {
+                Environment.ExitCode = 1;
+                if (smokeTest)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(smokeReportFile))
+                        {
+                            string directory = System.IO.Path.GetDirectoryName(smokeReportFile);
+                            if (!string.IsNullOrEmpty(directory))
+                            {
+                                System.IO.Directory.CreateDirectory(directory);
+                            }
+                            System.IO.File.WriteAllText(
+                                smokeReportFile,
+                                "{\"ok\":false,\"error\":\"" + ex.Message.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}");
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+                else
+                {
+                    MessageBox.Show(
+                        "vbClock could not start.\r\n\r\n" + ex.Message,
+                        "vbClock",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
+            }
+
+            return Environment.ExitCode;
         }
     }
 }

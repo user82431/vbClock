@@ -1,8 +1,10 @@
 # Build/cache artifacts
 .build/
 dist/
-lib/
+/lib/
 tempclean/
+node_modules/
+*.tsbuildinfo
 
 # Built binaries (distributed via GitHub Releases)
 /vbClock.exe
