@@ -119,13 +119,24 @@ function Get-RelativeFileMap([string]$Directory) {
     return $map
 }
 
+function Get-NormalizedPath([string]$Path) {
+    $trimmed = $Path.TrimEnd('\')
+    if ($trimmed -and (Test-Path -LiteralPath $trimmed)) {
+        return (Get-Item -LiteralPath $trimmed).FullName.TrimEnd('\')
+    }
+    return $trimmed
+}
+
 function Assert-Shortcut([string]$ShortcutPath, [string]$InstallDir) {
     Assert-True (Test-Path -LiteralPath $ShortcutPath) "shortcut is missing: $ShortcutPath"
     $wsh = New-Object -ComObject WScript.Shell
     $shortcut = $wsh.CreateShortcut($ShortcutPath)
-    $expectedTarget = Join-Path $InstallDir 'vbClock.exe'
-    Assert-True ($shortcut.TargetPath -eq $expectedTarget) "shortcut $ShortcutPath points at '$($shortcut.TargetPath)', expected '$expectedTarget'"
-    Assert-True ($shortcut.WorkingDirectory.TrimEnd('\') -eq $InstallDir.TrimEnd('\')) "shortcut $ShortcutPath working directory is '$($shortcut.WorkingDirectory)'"
+    $expectedTarget = Get-NormalizedPath (Join-Path $InstallDir 'vbClock.exe')
+    $actualTarget = Get-NormalizedPath $shortcut.TargetPath
+    Assert-True ($actualTarget -eq $expectedTarget) "shortcut $ShortcutPath points at '$($shortcut.TargetPath)', expected '$expectedTarget'"
+    $expectedWorkDir = Get-NormalizedPath $InstallDir
+    $actualWorkDir = Get-NormalizedPath $shortcut.WorkingDirectory
+    Assert-True ($actualWorkDir -eq $expectedWorkDir) "shortcut $ShortcutPath working directory is '$($shortcut.WorkingDirectory)', expected '$expectedWorkDir'"
 }
 
 function Assert-InstalledPayload([string]$InstallDir) {
@@ -173,7 +184,9 @@ function Assert-InstalledPayload([string]$InstallDir) {
     $registration = Get-ItemProperty -LiteralPath $key
     Assert-True ($registration.DisplayName -eq 'vbClock') "unexpected DisplayName: $($registration.DisplayName)"
     Assert-True ($registration.DisplayVersion -eq $Version) "unexpected DisplayVersion: $($registration.DisplayVersion)"
-    Assert-True ($registration.InstallLocation.TrimEnd('\') -eq $InstallDir.TrimEnd('\')) "unexpected InstallLocation: $($registration.InstallLocation)"
+    $registeredDir = Get-NormalizedPath $registration.InstallLocation
+    $expectedDir = Get-NormalizedPath $InstallDir
+    Assert-True ($registeredDir -eq $expectedDir) "unexpected InstallLocation: $($registration.InstallLocation)"
     Assert-True ($registration.UninstallString -match 'unins000\.exe') "unexpected UninstallString: $($registration.UninstallString)"
 }
 
