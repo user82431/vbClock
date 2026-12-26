@@ -53,6 +53,14 @@ const SETTINGS_SCHEMA = [
     ],
   },
   {
+    title: 'Updates',
+    hint: 'Scan GitHub Releases for updates. On Windows, newer versions download, verify and install automatically.',
+    items: [
+      { key: 'autoUpdate', label: 'Automatic updates', hint: 'Scan when vbClock starts. On Windows, newer versions install themselves.', type: 'toggle' },
+      { type: 'updates', label: 'Update status', hint: 'Current version, availability and update controls.' },
+    ],
+  },
+  {
     title: 'Your data',
     hint: 'Settings and alarms live only in this browser. Export to keep a backup.',
     items: [
@@ -96,6 +104,27 @@ function buildSettingRow(item) {
       buttons.append(button);
     });
     row.append(buttons);
+    return row;
+  }
+
+  if (item.type === 'updates') {
+    const control = h('div', 'setting-control update-control');
+    const status = h('span', 'update-status', 'Open this page to see the update status.');
+    status.id = 'updateStatus';
+    status.setAttribute('role', 'status');
+    const buttons = h('div', 'update-buttons');
+    const check = h('button', 'ghost-btn', 'Check for updates');
+    check.type = 'button';
+    check.id = 'updateCheckBtn';
+    check.dataset.updateAction = 'check';
+    const install = h('button', 'primary-btn', 'Install update');
+    install.type = 'button';
+    install.id = 'updateInstallBtn';
+    install.dataset.updateAction = 'install';
+    install.hidden = true;
+    buttons.append(check, install);
+    control.append(status, buttons);
+    row.append(control);
     return row;
   }
 
@@ -213,6 +242,7 @@ function renderSettings() {
   });
 
   syncSettingsUI();
+  if (typeof updateUpdaterUI === 'function') updateUpdaterUI();
 }
 
 function syncSettingVisibility() {
@@ -264,6 +294,9 @@ function updateSetting(key, value) {
 
   if (key === 'timerDefault' && typeof onTimerDefaultChanged === 'function') {
     onTimerDefaultChanged();
+  }
+  if (key === 'autoUpdate' && typeof onAutoUpdateChanged === 'function') {
+    onAutoUpdateChanged(Boolean(value));
   }
 }
 
@@ -398,6 +431,7 @@ function resetAllData() {
   timer.done = false;
   writeTimerInputs(settings.timerDefault * 60000);
   setTimerFromInputs();
+  if (typeof onAutoUpdateChanged === 'function') onAutoUpdateChanged(true);
   toast('Everything is back to defaults.');
 }
 

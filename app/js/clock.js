@@ -29,7 +29,7 @@ function sanitizeSettings(raw) {
   s.timerDefault = clamp(Math.round(Number(s.timerDefault) || 5), 1, 180);
 
   ['showSeconds', 'smoothSeconds', 'hour24', 'faceRing', 'useAccentSecond', 'showDigital',
-    'showDate', 'tickSound', 'reducedMotion'].forEach((key) => {
+    'showDate', 'tickSound', 'reducedMotion', 'autoUpdate'].forEach((key) => {
     s[key] = Boolean(s[key]);
   });
 

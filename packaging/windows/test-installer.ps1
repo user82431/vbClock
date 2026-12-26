@@ -148,6 +148,7 @@ function Assert-InstalledPayload([string]$InstallDir) {
         'app\index.html',
         'app\styles.css',
         'app\js\main.js',
+        'app\js\updater.js',
         'app\fonts\Lexend-400.ttf',
         'LICENSE',
         'README.md',
@@ -213,6 +214,7 @@ function Invoke-SmokeTest([string]$InstallDir, [string]$TestRoot) {
     Assert-True ($result.details.clock -eq $true) 'smoke test analog clock check failed'
     Assert-True ($result.details.storage -eq $true) 'smoke test storage check failed'
     Assert-True ($result.details.bridge -eq $true) 'smoke test WebView2 bridge check failed'
+    Assert-True ($result.details.updater -eq $true) 'smoke test updater UI check failed'
     Write-Host 'Smoke test passed.'
 }
 
@@ -222,7 +224,7 @@ function Invoke-NormalLaunchTest([string]$InstallDir, [string]$TestRoot) {
     Remove-Item -LiteralPath $normalData -Recurse -Force -ErrorAction SilentlyContinue
 
     Write-Host 'Launching installed vbClock.exe normally ...'
-    $process = Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=$normalData") -PassThru
+    $process = Start-Process -FilePath $exe -ArgumentList @('--no-update', "--user-data-dir=$normalData") -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         $windowSeen = $false

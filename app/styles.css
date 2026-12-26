@@ -982,6 +982,34 @@ select.input {
   font-size: 13px;
 }
 
+.update-control {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.update-status {
+  max-width: 320px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: right;
+}
+
+.update-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.update-buttons .ghost-btn,
+.update-buttons .primary-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
 .switch {
   position: relative;
   display: inline-block;
@@ -1505,6 +1533,19 @@ input[type="range"]::-moz-range-thumb {
   }
 
   .actions-row .action-buttons {
+    justify-content: flex-start;
+  }
+
+  .update-control {
+    align-items: flex-start;
+  }
+
+  .update-status {
+    max-width: none;
+    text-align: left;
+  }
+
+  .update-buttons {
     justify-content: flex-start;
   }
 }

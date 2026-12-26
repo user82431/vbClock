@@ -6,8 +6,9 @@ everything your own. It is a **desktop app**, not a website.
 
 - **Windows:** native C# WinForms shell hosting Microsoft Edge WebView2.
 - **Linux:** Electron shell that shares the same `app/` user interface.
-- **UI:** plain local HTML/CSS/JS, bundled Lexend fonts and Web Audio. No
-  external network calls and no runtime npm dependencies.
+- **UI:** plain local HTML/CSS/JS, bundled Lexend fonts and Web Audio. The UI
+  makes no external network calls and has no runtime npm dependencies. Only the
+  optional update checker contacts GitHub Releases; no telemetry is sent.
 
 ## Features
 
@@ -21,23 +22,42 @@ everything your own. It is a **desktop app**, not a website.
   - Clock face: time zone, custom UTC offset, clock size, hand style, numerals, ticks, outer ring, seconds/smooth sweep, 24-hour time, digital/date toggles, second-hand color, audible ticking
   - Alarms & sound: default alarm sound, volume, snooze length
   - Timer: default length, timer sound
+  - Updates: automatic update checks, manual check, install status
   - Data: export/import backup, reset all
+- **Automatic updates** — checks GitHub Releases at startup. On Windows, a newer stable release is downloaded, SHA-256 verified, installed silently and relaunched automatically. Linux shows available updates and opens the release download page.
 - **Light by default, dark optional** — light mode is the regular experience; dark mode is one click away.
 - **Lexend by default** — the app uses the bundled Lexend font for a clean, modern look.
 
 ## Install
 
-Download the latest release from the repository's **Releases** page (private
-repository access is required).
+Download the latest release from the public **Releases** page:
+https://github.com/user82431/vbClock/releases
 
 | Platform | Package | Notes |
 |---|---|---|
-| Windows 10 (1903+) / 11, x64 | `vbClock-Setup.exe` | Per-user install under `%LOCALAPPDATA%\Programs\vbClock`; no admin rights needed. Installs the WebView2 Runtime from the bundled official Microsoft installer if it is missing. |
+| Windows 10 (1903+) / 11, x64 | `vbClock-Setup.exe` | Per-user install under `%LOCALAPPDATA%\Programs\vbClock`; no admin rights needed. Installs the WebView2 Runtime from the bundled official Microsoft installer if it is missing. Includes the built-in updater. |
 | Ubuntu / Debian, amd64 | `vbClock-<version>-amd64.deb` | Installs `/opt/vbClock/vbclock`, desktop entry and icons. |
 | Fedora / RPM-based, x86_64 | `vbClock-<version>-x86_64.rpm` | Installs `/opt/vbClock/vbclock`, desktop entry and icons. |
 | Linux, x86_64 | `vbClock-<version>-x86_64.AppImage` | Portable; run `chmod +x vbClock-<version>-x86_64.AppImage` once, then launch it. |
 
 `SHA256SUMS.txt` on each release lists the digest of every asset.
+
+### Updates
+
+vbClock scans the public GitHub Releases feed once at startup when
+**Settings → Updates → Automatic updates** is enabled (the default). On
+Windows, if a newer stable `vX.Y.Z` release exists, the app downloads
+`vbClock-Setup.exe` and `SHA256SUMS.txt` over HTTPS, verifies the installer's
+SHA-256 digest and product version, runs it silently while preserving
+`%LOCALAPPDATA%\vbClock`, and relaunches the new version. On Linux the check
+reports that an update is available and **Open download page** opens the release
+in your browser; install the new package with your package manager or replace
+the AppImage.
+
+You can turn automatic checks off or click **Check for updates** in
+**Settings → Updates** at any time. The updater only connects to `api.github.com`
+and GitHub release downloads; no telemetry is sent. Verified Windows downloads
+and `update-status.json` are kept under `%LOCALAPPDATA%\vbClock\updates`.
 
 - **Alarms and timers ring only while vbClock is running.**
 - The Windows installer is not code-signed, so SmartScreen may warn before running it. Verify the SHA-256 against `SHA256SUMS.txt`, or clear the download flag with `Unblock-File -LiteralPath "$env:USERPROFILE\Downloads\vbClock-Setup.exe"` before running it.
@@ -94,6 +114,9 @@ pwsh -NoProfile -File .\build.ps1
 
 # Smoke test the UI and exit (0 = pass)
 .\vbClock.exe --smoke-test --user-data-dir="$env:TEMP\vbclock-smoke" --smoke-report="$env:TEMP\vbclock-smoke.json"
+
+# Run without contacting GitHub Releases for updates
+.\vbClock.exe --no-update
 
 # Build dist\vbClock-Setup.exe (Inno Setup 6.7.4 must be installed)
 pwsh -NoProfile -File .\packaging\windows\build-installer.ps1
@@ -158,7 +181,7 @@ The Electron shell lives in [`linux/`](linux) and loads the shared `app/` folder
 ```bash
 cd linux
 npm ci
-npm test                      # URL/path/window-state security helper tests
+npm test                      # security and update-helper tests
 npm start                     # development run (needs a display)
 npm run smoke -- --no-sandbox --user-data-dir=/tmp/vbclock-smoke --smoke-report=/tmp/vbclock-smoke.json
 npm run dist:linux            # builds dist/linux/*.deb, *.rpm and *.AppImage
@@ -221,15 +244,17 @@ release `vbClock v1`, and never upload the old v1 ZIP as part of a v2 release.
 vbClock/
 ├── app/                         # Shared UI (Windows WebView2 + Linux Electron)
 │   ├── fonts/                   # Bundled Lexend font files
-│   ├── js/                      # Clock, alarms, timer, settings, sounds, data
+│   ├── js/                      # Clock, alarms, timer, settings, sounds, data, updater
 │   ├── index.html
 │   └── styles.css
 ├── assets/vbclock.ico           # Windows app/setup icon
 ├── linux/                       # Electron shell and Linux packaging
 │   ├── main.js                  # Window, app:// protocol, IPC, security, smoke test
-│   ├── preload.js               # Minimal contextBridge for theme state
+│   ├── preload.js               # Minimal contextBridge for theme and update state
 │   ├── lib/security.js          # Testable URL/path/window-state helpers
-│   ├── test/security.test.js    # node:test unit tests
+│   ├── lib/updater.js           # Release check, version and error helpers
+│   ├── test/security.test.js    # node:test security tests
+│   ├── test/updater.test.js     # node:test update-check tests
 │   ├── icons/                   # Freedesktop PNG icons (16–512 px)
 │   ├── package.json
 │   └── package-lock.json
@@ -241,6 +266,7 @@ vbClock/
 │   ├── AssemblyInfo.cs
 │   ├── MainForm.cs
 │   ├── Program.cs
+│   ├── Updater.cs               # GitHub release check, SHA-256 verification, silent install
 │   └── app.manifest
 ├── tools/make-icon.ps1          # Generates the .ico and Linux PNG icons
 ├── tests/check-version.mjs      # Version/config consistency check

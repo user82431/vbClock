@@ -73,6 +73,21 @@ assert.equal(linuxBuild.appImage.artifactName, 'vbClock-${version}-x86_64.${ext}
 const installer = read('packaging/windows/vbClock.iss');
 assert.ok(installer.includes(`#define MyAppVersion "${version}"`), 'vbClock.iss default MyAppVersion must match VERSION');
 assert.ok(installer.includes('OutputBaseFilename=vbClock-Setup'), 'Windows installer output name must be vbClock-Setup');
+assert.ok(installer.includes('Check: IsAutoUpdateRelaunch'), 'vbClock.iss must relaunch after a silent auto-update');
+assert.ok(installer.includes("GetEnv('VBCLOCK_AUTOUPDATE') = '1'"), 'vbClock.iss must gate the auto-update relaunch');
+
+const indexHtml = read('app/index.html');
+assert.ok(indexHtml.includes('<script src="js/updater.js"></script>'), 'app/index.html must load the updater UI');
+const updaterJs = read('app/js/updater.js');
+assert.ok(updaterJs.includes('vbclock:update'), 'app/js/updater.js must use the update bridge');
+const nativeUpdater = read('src/Updater.cs');
+assert.ok(
+  nativeUpdater.includes('https://api.github.com/repos/user82431/vbClock/releases/latest'),
+  'src/Updater.cs must check the public vbClock latest release endpoint',
+);
+assert.ok(nativeUpdater.includes('SHA256SUMS.txt'), 'src/Updater.cs must verify release checksums');
+const linuxUpdater = read('linux/lib/updater.js');
+assert.ok(linuxUpdater.includes('releases/latest'), 'linux/lib/updater.js must check for releases');
 
 const notes = read('.github/RELEASE_NOTES_v2.1.md');
 assert.ok(!/v1\.zip/i.test(notes), 'release notes must not reference the v1 ZIP');

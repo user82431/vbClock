@@ -139,6 +139,7 @@ try {
         'app\index.html',
         'app\styles.css',
         'app\js\main.js',
+        'app\js\updater.js',
         'app\fonts\Lexend-400.ttf',
         'LICENSE',
         'README.md',
@@ -219,6 +220,7 @@ try {
         Assert-True ($result.details.clock -eq $true) 'packaged smoke test analog clock check failed'
         Assert-True ($result.details.storage -eq $true) 'packaged smoke test storage check failed'
         Assert-True ($result.details.bridge -eq $true) 'packaged smoke test WebView2 bridge check failed'
+        Assert-True ($result.details.updater -eq $true) 'packaged smoke test updater UI check failed'
 
         Remove-Item -LiteralPath $smokeData -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $smokeReport -Force -ErrorAction SilentlyContinue

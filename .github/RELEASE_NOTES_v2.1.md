@@ -1,13 +1,20 @@
 # vbClock v2.1.0
 
-vbClock 2.1.0 adds one-time alarms for a specific date and keeps everything
-from the 2.0.0 cross-platform release.
-
-> **Repository visibility:** this repository is private, so this release and
-> its assets are available only to people with access to the repository.
+vbClock 2.1.0 adds built-in updates and one-time alarms for a specific date,
+and keeps everything from the 2.0.0 cross-platform release.
 
 ## What's new in 2.1.0
 
+- **Automatic updater:** vbClock scans GitHub Releases at startup, compares the
+  latest stable `vX.Y.Z` release with the installed version, and updates itself
+  when needed. On Windows, the app downloads `vbClock-Setup.exe` and
+  `SHA256SUMS.txt` over HTTPS, verifies the installer's SHA-256 digest and
+  product version, runs the installer silently while preserving your settings
+  and alarms, and relaunches the new version. No telemetry is sent.
+- **Update controls:** **Settings → Updates** shows the current version and
+  update status, has a **Check for updates** button and an **Automatic updates**
+  toggle (on by default). On Linux, the check reports available updates and
+  **Open download page** opens the release in your browser.
 - **One-time alarms for a specific date:** the alarm form now has **Once** and
   **Weekly** modes. Choose **Once**, pick a date and time (for example 5:00 PM
   next Monday), and the alarm fires only on that date. Dated alarms switch
@@ -25,12 +32,13 @@ from the 2.0.0 cross-platform release.
 
 | Platform | Asset | Notes |
 |---|---|---|
-| Windows 10 (1903+) / 11, x64 | `vbClock-Setup.exe` | Per-user installer, no administrator rights needed. Bundles Microsoft's official WebView2 Evergreen Standalone Installer (x64) so installation works offline. |
+| Windows 10 (1903+) / 11, x64 | `vbClock-Setup.exe` | Per-user installer, no administrator rights needed. Bundles Microsoft's official WebView2 Evergreen Standalone Installer (x64) so installation works offline. Includes the built-in updater. |
 | Ubuntu / Debian, amd64 | `vbClock-2.1.0-amd64.deb` | Installs `/opt/vbClock/vbclock`, a desktop entry and icons. |
 | Fedora / RPM-based, x86_64 | `vbClock-2.1.0-x86_64.rpm` | Installs `/opt/vbClock/vbclock`, a desktop entry and icons. |
 | Linux, x86_64 | `vbClock-2.1.0-x86_64.AppImage` | Portable; make it executable (`chmod +x`) and run it. |
 
-`SHA256SUMS.txt` lists the SHA-256 digest of every release asset.
+`SHA256SUMS.txt` lists the SHA-256 digest of every release asset. The Windows
+updater uses this same file to verify downloads automatically.
 
 ## Included from 2.0.0
 
@@ -79,6 +87,10 @@ from the 2.0.0 cross-platform release.
   data under `~/.config/vbClock` after you remove the AppImage file.
 - **Export/Import:** Settings → Your data still creates and reads a
   `vbclock-backup.json` backup on both platforms.
+- **Updates:** Windows downloads are cached under
+  `%LOCALAPPDATA%\vbClock\updates`; if an update check is interrupted, click
+  **Check for updates** or reopen vbClock to retry. Linux users install the
+  newer `.deb`, `.rpm` or AppImage from the release download page.
 
 ## Verification
 

@@ -13,6 +13,7 @@ namespace VbClock
         private static int Main(string[] args)
         {
             bool smokeTest = false;
+            bool updatesDisabled = false;
             string userDataDir = null;
             string smokeReportFile = null;
 
@@ -21,6 +22,10 @@ namespace VbClock
                 if (string.Equals(arg, "--smoke-test", StringComparison.OrdinalIgnoreCase))
                 {
                     smokeTest = true;
+                }
+                else if (string.Equals(arg, "--no-update", StringComparison.OrdinalIgnoreCase))
+                {
+                    updatesDisabled = true;
                 }
                 else if (arg.StartsWith("--user-data-dir=", StringComparison.OrdinalIgnoreCase))
                 {
@@ -45,7 +50,7 @@ namespace VbClock
 
             try
             {
-                Application.Run(new MainForm(smokeTest, userDataDir, smokeReportFile));
+                Application.Run(new MainForm(smokeTest, userDataDir, smokeReportFile, updatesDisabled));
             }
             catch (Exception ex)
             {

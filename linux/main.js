@@ -26,6 +26,11 @@ const {
   isWindowVisibleOnDisplays,
   resolveAppPath,
 } = require('./lib/security');
+const {
+  describeUpdateError,
+  evaluateRelease,
+  fetchLatestRelease,
+} = require('./lib/updater');
 
 const APP_NAME = 'vbClock';
 const APP_USER_MODEL_ID = 'com.user82431.vbclock';
@@ -75,6 +80,22 @@ let smokeFinished = false;
 let smokeTimer = null;
 let appRoot = null;
 let iconPath = null;
+
+const updatesDisabled = smokeTest || cliArgs.includes('--no-update');
+let updateBusy = false;
+let pendingUpdate = null;
+let updateStatus = {
+  type: 'vbclock:update-status',
+  state: 'idle',
+  message: 'Check for updates to see if a newer version is available.',
+  currentVersion: '',
+  latestVersion: null,
+  canInstall: false,
+  installLabel: '',
+  progress: null,
+  releaseUrl: '',
+  auto: false,
+};
 
 function getWindowStateFile() {
   return path.join(userDataDir, 'window-state.json');
@@ -173,13 +194,18 @@ async function runSmokeTest() {
         } catch (err) { storeOk = false; }
         var bridge = window.vbClock;
         var bridgeOk = false;
+        var updaterBridge = false;
         try {
           if (bridge && typeof bridge.setState === 'function') {
             bridge.setState({ theme: 'dark', accent: '#2563eb' });
             bridge.setState({ theme: 'light', accent: '#0067c0' });
             bridgeOk = true;
           }
-        } catch (err) { bridgeOk = false; }
+          updaterBridge = !!(bridge && bridge.updater &&
+            typeof bridge.updater.check === 'function' &&
+            typeof bridge.updater.install === 'function' &&
+            typeof bridge.updater.onStatus === 'function');
+        } catch (err) { bridgeOk = false; updaterBridge = false; }
         return {
           title: document.title,
           pageTitle: (document.querySelector('#pageTitle') || {}).textContent || '',
@@ -189,6 +215,7 @@ async function runSmokeTest() {
           settingsRows: document.querySelectorAll('#settingsRoot .setting-row').length,
           storage: storeOk,
           bridge: bridgeOk,
+          updaterBridge: updaterBridge,
           origin: window.location.origin,
           protocol: window.location.protocol,
           nodeExposed: typeof window.require !== 'undefined' || typeof window.process !== 'undefined'
@@ -206,6 +233,7 @@ async function runSmokeTest() {
       result.settingsRows > 0 &&
       result.storage === true &&
       result.bridge === true &&
+      result.updaterBridge === true &&
       result.origin === 'app://vbclock' &&
       result.protocol === 'app:' &&
       result.nodeExposed === false;
@@ -265,10 +293,133 @@ function hardenWebContents(contents) {
   });
 }
 
+function isTrustedSender(event) {
+  if (!event) return false;
+  const senderUrl = event.senderFrame ? event.senderFrame.url : (event.sender ? event.sender.getURL() : '');
+  return isTrustedAppUrl(senderUrl);
+}
+
+function getUpdateStatus() {
+  return { ...updateStatus, currentVersion: app.getVersion() };
+}
+
+function publishUpdateStatus(patch) {
+  updateStatus = {
+    ...updateStatus,
+    ...patch,
+    type: 'vbclock:update-status',
+    currentVersion: app.getVersion(),
+  };
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('vbclock:update-status', updateStatus);
+  }
+  return updateStatus;
+}
+
+async function checkForUpdates(auto) {
+  if (updatesDisabled) {
+    return publishUpdateStatus({
+      state: 'unsupported',
+      message: 'Update checks are unavailable in this build.',
+      latestVersion: null,
+      canInstall: false,
+      installLabel: '',
+      progress: null,
+      releaseUrl: '',
+      auto: Boolean(auto),
+    });
+  }
+  if (updateBusy) return getUpdateStatus();
+
+  updateBusy = true;
+  publishUpdateStatus({
+    state: 'checking',
+    message: 'Checking for updates...',
+    latestVersion: null,
+    canInstall: false,
+    installLabel: '',
+    progress: null,
+    releaseUrl: '',
+    auto: Boolean(auto),
+  });
+
+  try {
+    const release = await fetchLatestRelease({ currentVersion: app.getVersion() });
+    const result = evaluateRelease(release, app.getVersion());
+    if (result.state === 'up-to-date') {
+      pendingUpdate = null;
+      publishUpdateStatus({
+        state: 'up-to-date',
+        message: `vbClock ${result.currentVersion} is up to date.`,
+        latestVersion: result.currentVersion,
+        canInstall: false,
+        installLabel: '',
+        progress: null,
+        releaseUrl: result.releaseUrl,
+      });
+    } else {
+      pendingUpdate = result;
+      publishUpdateStatus({
+        state: 'available',
+        message: `vbClock ${result.latestVersion} is available. You have ${result.currentVersion}.`,
+        latestVersion: result.latestVersion,
+        canInstall: true,
+        installLabel: 'Open download page',
+        progress: null,
+        releaseUrl: result.releaseUrl,
+      });
+    }
+  } catch (error) {
+    publishUpdateStatus({
+      state: 'error',
+      message: describeUpdateError(error),
+      latestVersion: null,
+      canInstall: false,
+      installLabel: '',
+      progress: null,
+      releaseUrl: '',
+    });
+  } finally {
+    updateBusy = false;
+  }
+  return getUpdateStatus();
+}
+
+async function installUpdate() {
+  if (updatesDisabled) {
+    return publishUpdateStatus({
+      state: 'unsupported',
+      message: 'Update checks are unavailable in this build.',
+      canInstall: false,
+      installLabel: '',
+    });
+  }
+  if (!pendingUpdate || !pendingUpdate.releaseUrl) {
+    return publishUpdateStatus({
+      state: 'error',
+      message: 'Check for updates before installing.',
+      canInstall: false,
+      installLabel: '',
+    });
+  }
+  try {
+    await shell.openExternal(pendingUpdate.releaseUrl);
+    return publishUpdateStatus({
+      message: `Opened the download page for vbClock ${pendingUpdate.latestVersion}.`,
+    });
+  } catch {
+    return publishUpdateStatus({
+      state: 'error',
+      message: 'Could not open the download page in your browser.',
+      canInstall: true,
+      installLabel: 'Open download page',
+    });
+  }
+}
+
 function registerIpc() {
   ipcMain.on('vbclock:state', (event, payload) => {
-    const senderUrl = event.senderFrame ? event.senderFrame.url : event.sender.getURL();
-    if (!isTrustedAppUrl(senderUrl) || !payload || typeof payload !== 'object') return;
+    if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return;
 
     if (payload.theme === 'light' || payload.theme === 'dark') {
       currentState.theme = payload.theme;
@@ -279,6 +430,28 @@ function registerIpc() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setBackgroundColor(currentState.theme === 'dark' ? DARK_BACKGROUND : LIGHT_BACKGROUND);
     }
+  });
+
+  ipcMain.handle('vbclock:update:get', (event) => {
+    if (!isTrustedSender(event)) {
+      return { ...getUpdateStatus(), state: 'error', message: 'Update request rejected.', canInstall: false, installLabel: '' };
+    }
+    return getUpdateStatus();
+  });
+
+  ipcMain.handle('vbclock:update:check', (event, payload) => {
+    if (!isTrustedSender(event)) {
+      return { ...getUpdateStatus(), state: 'error', message: 'Update request rejected.', canInstall: false, installLabel: '' };
+    }
+    const auto = Boolean(payload && payload.auto === true);
+    return checkForUpdates(auto);
+  });
+
+  ipcMain.handle('vbclock:update:install', (event) => {
+    if (!isTrustedSender(event)) {
+      return { ...getUpdateStatus(), state: 'error', message: 'Update request rejected.', canInstall: false, installLabel: '' };
+    }
+    return installUpdate();
   });
 }
 

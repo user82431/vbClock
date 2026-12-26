@@ -24,7 +24,9 @@ namespace VbClock
         private readonly bool smokeTest;
         private readonly string smokeReportFile;
         private readonly Timer smokeTimer;
+        private readonly UpdateManager updater;
         private bool smokeCompleted;
+        private bool closingForUpdate;
 
         private string currentTheme = "light";
         private string currentAccent = "#0067c0";
@@ -32,7 +34,7 @@ namespace VbClock
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        public MainForm(bool smokeTest, string userDataDir, string smokeReportFile)
+        public MainForm(bool smokeTest, string userDataDir, string smokeReportFile, bool updatesDisabled)
         {
             this.smokeTest = smokeTest;
             this.smokeReportFile = smokeReportFile;
@@ -62,6 +64,11 @@ namespace VbClock
             Directory.CreateDirectory(appData);
             stateFile = Path.Combine(appData, "window.ini");
             LoadWindowState();
+
+            if (!smokeTest && !updatesDisabled)
+            {
+                updater = new UpdateManager(appData, OnUpdateStatus, OnUpdateInstallLaunched);
+            }
 
             webView = new WebView2();
             webView.Dock = DockStyle.Fill;
@@ -212,7 +219,8 @@ namespace VbClock
                     "    clock: !!document.querySelector('#analogClock')," +
                     "    settingsRows: document.querySelectorAll('#settingsRoot .setting-row').length," +
                     "    storage: storeOk," +
-                    "    bridge: !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage)" +
+                    "    bridge: !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage)," +
+                    "    updater: typeof window.initUpdater === 'function'" +
                     "  };" +
                     "})()";
 
@@ -230,7 +238,8 @@ namespace VbClock
                     Convert.ToBoolean(result["clock"]) &&
                     Convert.ToInt32(result["settingsRows"]) > 0 &&
                     Convert.ToBoolean(result["storage"]) &&
-                    Convert.ToBoolean(result["bridge"]);
+                    Convert.ToBoolean(result["bridge"]) &&
+                    Convert.ToBoolean(result["updater"]);
                 if (!ok)
                 {
                     throw new InvalidOperationException("The interface did not pass its smoke checks: " + raw);
@@ -396,6 +405,105 @@ namespace VbClock
                 {
                     ApplyAccent(Convert.ToString(value));
                 }
+                if (message.TryGetValue("type", out value) &&
+                    string.Equals(Convert.ToString(value), "vbclock:update", StringComparison.Ordinal))
+                {
+                    HandleUpdateMessage(message);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void HandleUpdateMessage(Dictionary<string, object> message)
+        {
+            if (updater == null)
+            {
+                Dictionary<string, object> disabled = new Dictionary<string, object>();
+                disabled["type"] = "vbclock:update-status";
+                disabled["state"] = "unsupported";
+                disabled["message"] = "Update checks are disabled for this session.";
+                disabled["currentVersion"] = "";
+                disabled["latestVersion"] = null;
+                disabled["canInstall"] = false;
+                disabled["installLabel"] = "";
+                disabled["progress"] = null;
+                disabled["releaseUrl"] = "";
+                disabled["auto"] = false;
+                OnUpdateStatus(disabled);
+                return;
+            }
+
+            object value;
+            string action = message.TryGetValue("action", out value) ? Convert.ToString(value) : "";
+            if (string.Equals(action, "get", StringComparison.Ordinal))
+            {
+                OnUpdateStatus(updater.GetStatus());
+                return;
+            }
+            if (string.Equals(action, "check", StringComparison.Ordinal))
+            {
+                bool auto = false;
+                if (message.TryGetValue("auto", out value) && value != null)
+                {
+                    try
+                    {
+                        auto = Convert.ToBoolean(value, CultureInfo.InvariantCulture);
+                    }
+                    catch
+                    {
+                        auto = false;
+                    }
+                }
+                updater.Check(auto);
+                return;
+            }
+            if (string.Equals(action, "install", StringComparison.Ordinal))
+            {
+                updater.Install();
+            }
+        }
+
+        private void OnUpdateStatus(Dictionary<string, object> status)
+        {
+            try
+            {
+                if (IsDisposed || !IsHandleCreated)
+                {
+                    return;
+                }
+                if (InvokeRequired)
+                {
+                    BeginInvoke(new Action<Dictionary<string, object>>(OnUpdateStatus), status);
+                    return;
+                }
+                if (webView != null && webView.CoreWebView2 != null)
+                {
+                    JavaScriptSerializer serializer = new JavaScriptSerializer();
+                    webView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(status));
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void OnUpdateInstallLaunched()
+        {
+            try
+            {
+                if (IsDisposed || !IsHandleCreated)
+                {
+                    return;
+                }
+                if (InvokeRequired)
+                {
+                    BeginInvoke(new Action(OnUpdateInstallLaunched));
+                    return;
+                }
+                closingForUpdate = true;
+                Close();
             }
             catch
             {
@@ -552,7 +660,11 @@ namespace VbClock
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (smokeTest)
+            if (closingForUpdate)
+            {
+                SaveWindowState();
+            }
+            else if (smokeTest)
             {
                 if (!smokeCompleted)
                 {

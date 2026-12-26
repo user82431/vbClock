@@ -78,12 +78,18 @@ Name: "{autodesktop}\vbClock"; Filename: "{app}\vbClock.exe"; WorkingDir: "{app}
 
 [Run]
 Filename: "{app}\vbClock.exe"; Description: "{cm:LaunchProgram,vbClock}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\vbClock.exe"; Flags: nowait; Check: IsAutoUpdateRelaunch
 
 [Code]
 const
   WebView2ClientKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   WebView2ClientKeyWow = 'Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   RuntimeInstallerName = '{#RuntimeFileName}';
+
+function IsAutoUpdateRelaunch(): Boolean;
+begin
+  Result := GetEnv('VBCLOCK_AUTOUPDATE') = '1';
+end;
 
 function IsUsableRuntimeVersion(const Version: String): Boolean;
 begin

@@ -223,6 +223,9 @@ const DEFAULTS = {
   /* Timer */
   timerDefault: 5,
   timerSound: 'bell',
+
+  /* Updates */
+  autoUpdate: true,
 };
 
 const VIEW_META = {

@@ -40,6 +40,7 @@ function init() {
   initRingControls();
   initTimer();
   initSettings();
+  initUpdater();
 
   applySettings();
   renderAlarms();
