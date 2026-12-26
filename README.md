@@ -9,9 +9,6 @@ everything your own. It is a **desktop app**, not a website.
 - **UI:** plain local HTML/CSS/JS, bundled Lexend fonts and Web Audio. No
   external network calls and no runtime npm dependencies.
 
-> This repository is private. Releases and their assets are downloadable only
-> by people with access to the repository.
-
 ## Features
 
 - **Analog clock** — clean, readable face with customizable hands, numerals, ticks, ring, size, and second-hand behavior.
