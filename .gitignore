@@ -1,23 +1,129 @@
-# Build/cache artifacts
+# ---------------------------------------------------------------------------
+# Environment files and secrets
+# ---------------------------------------------------------------------------
+.env
+.env.*
+*.env
+.envrc
+.direnv/
+secrets/
+.secrets/
+*.secret
+credentials.json
+service-account*.json
+.npmrc
+.netrc
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+id_ecdsa
+id_ecdsa.*
+id_dsa
+id_dsa.*
+*.ppk
+
+# Signing certificates and keys (MSIX / code signing / TLS)
+*.pfx
+*.p12
+*.cer
+*.crt
+*.der
+*.pem
+*.key
+*.pvk
+*.snk
+*.jks
+*.keystore
+
+# ---------------------------------------------------------------------------
+# Dependencies and package-manager caches (Node.js / Electron)
+# ---------------------------------------------------------------------------
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/
+.cache/
+.parcel-cache/
+.electron-builder/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+
+# ---------------------------------------------------------------------------
+# Build outputs (Windows, Linux, MSIX)
+# ---------------------------------------------------------------------------
 .build/
 dist/
 /lib/
 tempclean/
-node_modules/
-*.tsbuildinfo
+out/
+release/
+coverage/
+.nyc_output/
 
-# Built binaries (distributed via GitHub Releases)
+# Compiled Windows binaries (shipped through GitHub Releases)
 /vbClock.exe
 /Microsoft.Web.WebView2.Core.dll
 /Microsoft.Web.WebView2.WinForms.dll
 /WebView2Loader.dll
 
-# OS/editor noise
-.DS_Store
-Thumbs.db
-*.log
+# .NET / C# compiler intermediates
+bin/
+obj/
+TestResults/
+*.pdb
+*.trx
+*.nupkg
+*.snupkg
 
-# Local app data
+# Packaged artifacts
+*.msix
+*.msixbundle
+*.msixupload
+*.appx
+*.appxbundle
+*.appxupload
+*.deb
+*.rpm
+*.AppImage
+*.snap
+
+# ---------------------------------------------------------------------------
+# Logs
+# ---------------------------------------------------------------------------
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ---------------------------------------------------------------------------
+# IDE, editor, and OS noise
+# ---------------------------------------------------------------------------
+.vs/
+.vscode/
+.idea/
+.fleet/
+.zed/
+.history/
 *.user
 *.suo
-.vs/
+*.userosscache
+*.sln.docstates
+*.swp
+*.swo
+*~
+*.bak
+*.orig
+*.tmp
+.DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
