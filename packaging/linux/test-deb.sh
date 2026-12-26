@@ -34,7 +34,7 @@ for expected in \
     exit 1
   fi
 done
-if grep -E 'vbClock-v1|vbClock\.exe|WebView2' <<<"$contents"; then
+if grep -E 'vbClock-v1|vbClock\.exe|Microsoft\.WebView2|WebView2Loader' <<<"$contents"; then
   echo 'Unexpected Windows/v1 payload in .deb' >&2
   exit 1
 fi

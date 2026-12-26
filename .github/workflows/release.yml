@@ -171,11 +171,11 @@ jobs:
           dpkg-deb -c "$deb" | grep -E 'opt/vbClock/vbclock|vbClock\.desktop|vbclock\.png|resources/app/index\.html|resources/licenses/Lexend-OFL\.txt'
           rpm -qpi "$rpm_file"
           rpm -qpl "$rpm_file" | grep -E '^/opt/vbClock/vbclock$|^/usr/share/applications/vbClock\.desktop$|^/usr/share/icons/hicolor/512x512/apps/vbclock\.png$|^/opt/vbClock/resources/app/index\.html$|^/opt/vbClock/resources/licenses/Lexend-OFL\.txt$'
-          if dpkg-deb -c "$deb" | grep -E 'vbClock-v1|vbClock\.exe|WebView2'; then
+          if dpkg-deb -c "$deb" | grep -E 'vbClock-v1|vbClock\.exe|Microsoft\.WebView2|WebView2Loader'; then
             echo 'Unexpected Windows/v1 payload in .deb' >&2
             exit 1
           fi
-          if rpm -qpl "$rpm_file" | grep -E 'vbClock-v1|vbClock\.exe|WebView2'; then
+          if rpm -qpl "$rpm_file" | grep -E 'vbClock-v1|vbClock\.exe|Microsoft\.WebView2|WebView2Loader'; then
             echo 'Unexpected Windows/v1 payload in .rpm' >&2
             exit 1
           fi

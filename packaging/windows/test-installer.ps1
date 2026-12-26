@@ -106,6 +106,19 @@ function Invoke-Uninstaller([string]$InstallDir) {
     } 60 'the uninstaller did not remove program files, shortcut and registry entry'
 }
 
+function Get-RelativeFileMap([string]$Directory) {
+    # Normalise the base through Get-Item so 8.3 short paths in %TEMP%
+    # (for example C:\Users\RUNNER~1\...) match the long paths PowerShell
+    # reports for child items.
+    $base = (Get-Item -LiteralPath $Directory).FullName.TrimEnd('\')
+    $map = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $base -Recurse -File) {
+        $relative = $file.FullName.Substring($base.Length + 1)
+        $map[$relative] = $file.FullName
+    }
+    return $map
+}
+
 function Assert-Shortcut([string]$ShortcutPath, [string]$InstallDir) {
     Assert-True (Test-Path -LiteralPath $ShortcutPath) "shortcut is missing: $ShortcutPath"
     $wsh = New-Object -ComObject WScript.Shell
@@ -144,15 +157,13 @@ function Assert-InstalledPayload([string]$InstallDir) {
 
     $sourceApp = Join-Path $root 'app'
     $installedApp = Join-Path $InstallDir 'app'
-    $sourceFiles = Get-ChildItem -LiteralPath $sourceApp -Recurse -File | ForEach-Object {
-        $_.FullName.Substring($sourceApp.Length + 1)
-    } | Sort-Object
-    $installedFiles = Get-ChildItem -LiteralPath $installedApp -Recurse -File | ForEach-Object {
-        $_.FullName.Substring($installedApp.Length + 1)
-    } | Sort-Object
-    Assert-True (-not (Compare-Object $sourceFiles $installedFiles)) 'installed app\ file list differs from the source app\ folder'
-    foreach ($relative in $sourceFiles) {
-        Assert-True ((Get-Sha256 (Join-Path $installedApp $relative)) -eq (Get-Sha256 (Join-Path $sourceApp $relative))) "installed app\$relative differs from source"
+    $sourceFiles = Get-RelativeFileMap $sourceApp
+    $installedFiles = Get-RelativeFileMap $installedApp
+    $missingFiles = @($sourceFiles.Keys | Where-Object { -not $installedFiles.ContainsKey($_) } | Sort-Object)
+    $extraFiles = @($installedFiles.Keys | Where-Object { -not $sourceFiles.ContainsKey($_) } | Sort-Object)
+    Assert-True (($missingFiles.Count -eq 0) -and ($extraFiles.Count -eq 0)) ("installed app\ file list differs from the source app\ folder. Missing: [$($missingFiles -join ', ')] Extra: [$($extraFiles -join ', ')]")
+    foreach ($relative in $sourceFiles.Keys) {
+        Assert-True ((Get-Sha256 $installedFiles[$relative]) -eq (Get-Sha256 $sourceFiles[$relative])) "installed app\$relative differs from source"
     }
 
     Assert-Shortcut $script:StartMenuShortcut $InstallDir

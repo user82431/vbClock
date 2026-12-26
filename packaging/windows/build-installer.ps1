@@ -209,21 +209,29 @@ foreach ($file in @(
 Copy-Item -LiteralPath (Join-Path $root 'app') -Destination (Join-Path $stageDir 'app') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $root 'licenses') -Destination (Join-Path $stageDir 'licenses') -Recurse -Force
 
+function Get-RelativeFileMap([string]$Directory) {
+    $base = (Get-Item -LiteralPath $Directory).FullName.TrimEnd('\')
+    $map = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $base -Recurse -File) {
+        $relative = $file.FullName.Substring($base.Length + 1)
+        $map[$relative] = $file.FullName
+    }
+    return $map
+}
+
 # Verify that the staged app matches the source app/ byte for byte.
 $sourceApp = Join-Path $root 'app'
 $stagedApp = Join-Path $stageDir 'app'
-$sourceFiles = Get-ChildItem -LiteralPath $sourceApp -Recurse -File | ForEach-Object {
-    $_.FullName.Substring($sourceApp.Length + 1)
-} | Sort-Object
-$stagedFiles = Get-ChildItem -LiteralPath $stagedApp -Recurse -File | ForEach-Object {
-    $_.FullName.Substring($stagedApp.Length + 1)
-} | Sort-Object
-if (Compare-Object $sourceFiles $stagedFiles) {
-    throw 'Staged app\ file list does not match the source app\ folder.'
+$sourceFiles = Get-RelativeFileMap $sourceApp
+$stagedFiles = Get-RelativeFileMap $stagedApp
+$missingFiles = @($sourceFiles.Keys | Where-Object { -not $stagedFiles.ContainsKey($_) } | Sort-Object)
+$extraFiles = @($stagedFiles.Keys | Where-Object { -not $sourceFiles.ContainsKey($_) } | Sort-Object)
+if (($missingFiles.Count -ne 0) -or ($extraFiles.Count -ne 0)) {
+    throw "Staged app\ file list does not match the source app\ folder. Missing: [$($missingFiles -join ', ')] Extra: [$($extraFiles -join ', ')]"
 }
-foreach ($relative in $sourceFiles) {
-    $sourceHash = Get-Sha256 (Join-Path $sourceApp $relative)
-    $stagedHash = Get-Sha256 (Join-Path $stagedApp $relative)
+foreach ($relative in $sourceFiles.Keys) {
+    $sourceHash = Get-Sha256 $sourceFiles[$relative]
+    $stagedHash = Get-Sha256 $stagedFiles[$relative]
     if ($sourceHash -ne $stagedHash) {
         throw "Staged app file differs from source: app\$relative"
     }

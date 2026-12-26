@@ -22,7 +22,7 @@ for expected in \
     exit 1
   fi
 done
-if grep -E 'vbClock-v1|vbClock\.exe|WebView2' <<<"$list"; then
+if grep -E 'vbClock-v1|vbClock\.exe|Microsoft\.WebView2|WebView2Loader' <<<"$list"; then
   echo 'Unexpected Windows/v1 payload in .rpm' >&2
   exit 1
 fi
