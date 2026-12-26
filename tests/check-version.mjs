@@ -29,6 +29,24 @@ assert.ok(
   `src/app.manifest identity must be ${assemblyVersion}`,
 );
 
+const msixManifest = read('packaging/msix/AppxManifest.xml');
+assert.ok(
+  msixManifest.includes(`Version="${assemblyVersion}"`),
+  `packaging/msix/AppxManifest.xml Identity Version must be ${assemblyVersion}`,
+);
+assert.ok(
+  msixManifest.includes('ProcessorArchitecture="x64"'),
+  'packaging/msix/AppxManifest.xml must target x64',
+);
+assert.ok(
+  msixManifest.includes('EntryPoint="Windows.FullTrustApplication"'),
+  'packaging/msix/AppxManifest.xml must use the full-trust Win32 entry point',
+);
+assert.ok(
+  msixManifest.includes('Name="runFullTrust"'),
+  'packaging/msix/AppxManifest.xml must declare the runFullTrust capability',
+);
+
 const linuxPackage = JSON.parse(read('linux/package.json'));
 const lockfile = JSON.parse(read('linux/package-lock.json'));
 assert.equal(linuxPackage.version, version, 'linux/package.json version must match VERSION');

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  vbClock MSIX manifest (Windows 10 1903+ / Windows 11 / Microsoft Store).
+
+  The defaults below are placeholders for a local build. For a Microsoft Store
+  submission, pass -Store -IdentityName and -Publisher from Partner Center
+  (Product management > App identity); the Store signs the uploaded package.
+  See packaging/msix/build-msix.ps1.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity Name="user82431.vbClock"
+            Publisher="CN=user82431"
+            Version="2.1.0.0"
+            ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>vbClock</DisplayName>
+    <PublisherDisplayName>user82431</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Minimal, fully customizable clock, alarm and timer app.</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop"
+                        MinVersion="10.0.18362.0"
+                        MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App"
+                 Executable="vbClock.exe"
+                 EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="vbClock"
+                          Description="Minimal, fully customizable clock, alarm and timer app."
+                          BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png"
+                          AppListEntry="default">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"
+                         Square310x310Logo="Assets\Square310x310Logo.png"
+                         ShortName="vbClock" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png"
+                          BackgroundColor="#F3F3F3" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
