@@ -205,11 +205,7 @@ Jobs:
 1. **Version and configuration checks** - `tests/check-version.mjs` and `tests/alarms.test.mjs`.
 2. **Windows** — builds the app and installer, verifies the WebView2 runtime
    signature/hash, installs, launches normally, runs the UI smoke test,
-   reinstalls, uninstalls and checks data preservation. The job then builds the
-   MSIX, verifies its manifest/payload and smoke tests the extracted app, and
-   uploads it as the `windows-msix` artifact for Partner Center submission. The
-   unsigned MSIX is not attached to GitHub releases: the Store signs uploaded
-   packages, and local sideloading requires a trusted signing certificate.
+   reinstalls, uninstalls and checks data preservation.
 3. **Linux build** — `npm ci`, security helper tests, Electron syntax checks,
    headless Electron smoke test, then builds `.deb`, `.rpm` and `.AppImage` and
    verifies their contents.
