@@ -6,9 +6,10 @@ let swRunning = false;
 let swStartAt = 0;
 let swElapsed = 0;
 let swLaps = [];
+let swRaf = 0;
 
 function formatStopwatch(ms) {
-  const total = Math.max(0, ms);
+  const total = Math.max(0, Math.floor(ms));
   const minutes = Math.floor(total / 60000);
   const seconds = Math.floor((total % 60000) / 1000);
   const hundredths = Math.floor((total % 1000) / 10);
@@ -19,11 +20,34 @@ function stopwatchNow(now) {
   return swElapsed + (swRunning ? (now - swStartAt) : 0);
 }
 
+function renderStopwatchDisplay() {
+  const timeEl = $('#stopwatchTime');
+  if (!timeEl) return;
+  timeEl.textContent = formatStopwatch(stopwatchNow(Date.now()));
+}
+
+function stopStopwatchLoop() {
+  if (swRaf) {
+    cancelAnimationFrame(swRaf);
+    swRaf = 0;
+  }
+}
+
+function startStopwatchLoop() {
+  stopStopwatchLoop();
+  if (!swRunning || document.hidden) return;
+  const tick = () => {
+    if (!swRunning || document.hidden) { swRaf = 0; return; }
+    renderStopwatchDisplay();
+    swRaf = requestAnimationFrame(tick);
+  };
+  swRaf = requestAnimationFrame(tick);
+}
+
 function renderStopwatch() {
   const timeEl = $('#stopwatchTime');
   if (!timeEl) return;
-  const now = Date.now();
-  timeEl.textContent = formatStopwatch(stopwatchNow(now));
+  renderStopwatchDisplay();
   $('#stopwatchSub').textContent = swRunning ? 'Running' : (swElapsed > 0 ? 'Paused' : 'Ready');
   $('#swStart').textContent = swRunning ? 'Pause' : (swElapsed > 0 ? 'Resume' : 'Start');
   $('#swLap').disabled = !swRunning;
@@ -32,6 +56,7 @@ function renderStopwatch() {
   const count = $('#lapCount');
   if (count) count.textContent = swLaps.length ? `${swLaps.length} lap${swLaps.length === 1 ? '' : 's'}` : '';
   renderLaps();
+  if (swRunning) startStopwatchLoop(); else stopStopwatchLoop();
 }
 
 function renderLaps() {
@@ -55,8 +80,13 @@ function renderLaps() {
 
 function tickStopwatch(now) {
   if (!swRunning) return;
+  if (!document.hidden) {
+    // RAF loop handles smooth updates while visible.
+    if (!swRaf) startStopwatchLoop();
+    return;
+  }
   const timeEl = $('#stopwatchTime');
-  if (timeEl && !document.hidden) timeEl.textContent = formatStopwatch(stopwatchNow(now));
+  if (timeEl) timeEl.textContent = formatStopwatch(stopwatchNow(now));
 }
 
 function toggleStopwatch() {
@@ -117,5 +147,9 @@ function initStopwatch() {
   $('#swLap').addEventListener('click', lapStopwatch);
   $('#swReset').addEventListener('click', resetStopwatch);
   $('#swCopy').addEventListener('click', copyStopwatchResults);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopStopwatchLoop();
+    else if (swRunning) startStopwatchLoop();
+  });
   renderStopwatch();
 }
