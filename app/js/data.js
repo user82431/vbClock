@@ -219,7 +219,11 @@ const DEFAULTS = {
 
   /* Alarms */
   alarmSound: 'chime',
+  alarmSoundCustomName: '',
   snooze: 5,
+  snoozeMax: 0,
+  alarmVolumeFade: false,
+  dismissChallenge: 'none',
 
   /* Timer */
   timerDefault: 5,
@@ -237,6 +241,7 @@ const VIEW_META = {
   clock: ['Clock', 'Your time, your way.'],
   alarms: ['Alarm', 'Wake up on your schedule.'],
   timer: ['Timer', 'Count down with focus.'],
+  stopwatch: ['Stopwatch', 'Measure every moment.'],
   settings: ['Settings', 'Make vbClock yours.'],
 };
 
@@ -253,6 +258,7 @@ function formatRangeValue(format, value) {
     case 'px': return `${value}px`;
     case '%': return `${value}%`;
     case 'min': return `${value} min`;
+    case 'times': return value === 0 ? 'Unlimited' : `${value} time${value === 1 ? '' : 's'}`;
     case 'offset': return formatOffset(value);
     default: return String(value);
   }

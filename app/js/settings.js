@@ -9,7 +9,7 @@ const SETTINGS_SCHEMA = [
     items: [
       { key: 'theme', label: 'Theme', type: 'segmented', options: [['light', 'Light'], ['dark', 'Dark']] },
       { key: 'accent', label: 'Accent color', hint: 'Used for buttons, hands and highlights.', type: 'color', presets: ACCENTS },
-      { key: 'wallpaper', label: 'Background', type: 'segmented', options: [['plain', 'Plain'], ['gradient', 'Gradient'], ['grid', 'Grid']] },
+      { key: 'wallpaper', label: 'Background', type: 'segmented', options: [['plain', 'Plain'], ['gradient', 'Gradient'], ['grid', 'Grid'], ['amoled', 'AMOLED']] },
       { key: 'font', label: 'Font', type: 'select', options: Object.keys(FONTS).map((id) => [id, FONT_LABELS[id]]) },
       { key: 'radius', label: 'Corner roundness', type: 'range', min: 0, max: 26, step: 1, format: 'px' },
       { key: 'density', label: 'Density', type: 'segmented', options: [['comfortable', 'Comfortable'], ['compact', 'Compact']] },
@@ -40,9 +40,13 @@ const SETTINGS_SCHEMA = [
   {
     title: 'Alarms & sound',
     items: [
-      { key: 'alarmSound', label: 'Default alarm sound', type: 'select', options: SOUND_NAMES, preview: true },
+      { key: 'alarmSound', label: 'Default alarm sound', type: 'select', options: [...SOUND_NAMES, ['custom', 'Custom file']], preview: true },
+      { type: 'custom-sound', label: 'Custom alarm sound', hint: 'Pick a local audio file (stored on this device).', key: 'alarmSoundCustomName' },
       { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 100, step: 5, format: '%' },
+      { key: 'alarmVolumeFade', label: 'Gradual volume fade-in', hint: 'Ramp alarm volume up over a few seconds.', type: 'toggle' },
       { key: 'snooze', label: 'Snooze length', hint: 'Set to 0 minutes to hide the snooze button.', type: 'range', min: 0, max: 30, step: 1, format: 'min' },
+      { key: 'snoozeMax', label: 'Snooze limit', hint: '0 means unlimited snoozes.', type: 'range', min: 0, max: 10, step: 1, format: 'times' },
+      { key: 'dismissChallenge', label: 'Dismiss challenge', hint: 'Require a quick challenge before stopping an alarm.', type: 'select', options: [['none','None'], ['math','Math problem']] },
     ],
   },
   {
@@ -144,6 +148,21 @@ function buildSettingRow(item) {
     install.hidden = true;
     buttons.append(check, install);
     control.append(status, buttons);
+    row.append(control);
+    return row;
+  }
+
+  if (item.type === 'custom-sound') {
+    const control = h('div', 'setting-control custom-sound-control');
+    const name = h('span', 'muted small custom-sound-name', settings.alarmSoundCustomName || 'No file selected');
+    name.id = 'customSoundName';
+    const pick = h('button', 'ghost-btn', 'Choose file');
+    pick.type = 'button';
+    pick.dataset.action = 'pick-custom-sound';
+    const clear = h('button', 'ghost-btn danger', 'Clear');
+    clear.type = 'button';
+    clear.dataset.action = 'clear-custom-sound';
+    control.append(name, pick, clear);
     row.append(control);
     return row;
   }
@@ -305,6 +324,9 @@ function syncSettingsUI() {
     swatch.classList.toggle('is-active', String(settings[key]) === swatch.dataset.color);
   });
 
+  const customName = $('#customSoundName');
+  if (customName) customName.textContent = settings.alarmSoundCustomName || (typeof getCustomSoundName === 'function' && getCustomSoundName()) || 'No file selected';
+
   syncSettingVisibility();
 }
 
@@ -371,7 +393,11 @@ function initSettings() {
     }
 
     const action = event.target.closest('[data-action]');
-    if (action) handleDataAction(action.dataset.action);
+    if (action) {
+      if (action.dataset.action === 'pick-custom-sound') { pickCustomSound(); return; }
+      if (action.dataset.action === 'clear-custom-sound') { clearCustomSound(); return; }
+      handleDataAction(action.dataset.action);
+    }
   });
 }
 
@@ -405,6 +431,43 @@ function exportData() {
   } catch (err) {
     toast('Could not export on this browser.');
   }
+}
+
+async function pickCustomSound() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'audio/*';
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      if (typeof saveCustomSoundFile !== 'function') throw new Error('unsupported');
+      const name = await saveCustomSoundFile(file);
+      settings.alarmSoundCustomName = name || file.name || 'Custom sound';
+      settings.alarmSound = 'custom';
+      saveSettings();
+      syncSettingsUI();
+      const nameEl = $('#customSoundName');
+      if (nameEl) nameEl.textContent = settings.alarmSoundCustomName;
+      toast('Custom alarm sound saved.');
+    } catch (err) {
+      toast('Could not load that audio file.');
+    }
+  }, { once: true });
+  input.click();
+}
+
+async function clearCustomSound() {
+  try {
+    if (typeof clearCustomSoundFile === 'function') await clearCustomSoundFile();
+  } catch (err) { /* ignore */ }
+  settings.alarmSoundCustomName = '';
+  if (settings.alarmSound === 'custom') settings.alarmSound = 'chime';
+  saveSettings();
+  syncSettingsUI();
+  const nameEl = $('#customSoundName');
+  if (nameEl) nameEl.textContent = 'No file selected';
+  toast('Custom alarm sound cleared.');
 }
 
 function importData() {

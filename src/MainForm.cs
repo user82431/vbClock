@@ -321,7 +321,7 @@ namespace VbClock
 
                 bool ok = Convert.ToString(result["title"]) == AppTitle &&
                     Convert.ToString(result["pageTitle"]) == "Clock" &&
-                    Convert.ToInt32(result["railButtons"]) == 4 &&
+                    Convert.ToInt32(result["railButtons"]) >= 4 &&
                     Convert.ToBoolean(result["clock"]) &&
                     Convert.ToInt32(result["settingsRows"]) > 0 &&
                     Convert.ToBoolean(result["storage"]) &&

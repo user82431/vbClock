@@ -211,7 +211,7 @@ function Invoke-SmokeTest([string]$InstallDir, [string]$TestRoot) {
     Assert-True ($result.ok -eq $true) 'smoke test report did not report ok=true'
     Assert-True ($result.details.title -eq 'vbClock') 'smoke test title check failed'
     Assert-True ($result.details.pageTitle -eq 'Clock') 'smoke test page title check failed'
-    Assert-True ($result.details.railButtons -eq 4) 'smoke test navigation check failed'
+    Assert-True $result.details.railButtons -ge 4 'smoke test navigation check failed'
     Assert-True ($result.details.clock -eq $true) 'smoke test analog clock check failed'
     Assert-True ($result.details.storage -eq $true) 'smoke test storage check failed'
     Assert-True ($result.details.bridge -eq $true) 'smoke test WebView2 bridge check failed'

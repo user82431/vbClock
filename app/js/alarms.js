@@ -579,8 +579,9 @@ function checkSnoozes(now) {
     enqueueRing({
       kind: snooze.kind === 'timer' ? 'timer' : 'alarm',
       title: snooze.title || 'Alarm',
-      sub: snooze.sub ? `${snooze.sub} · snoozed` : 'Snoozed',
+      sub: snooze.sub ? `${snooze.sub} - snoozed` : 'Snoozed',
       sound: snooze.sound || 'default',
+      snoozeCount: Number(snooze.snoozeCount) || 0,
     });
   });
   refreshAlarmSchedule();
@@ -592,10 +593,37 @@ const ringQueue = [];
 let activeRing = null;
 let ringStopSound = null;
 let ringFlashTimer = null;
+let ringChallengeAnswer = '';
 
 function enqueueRing(item) {
   ringQueue.push(item);
   if (!activeRing) showNextRing();
+}
+
+function canSnoozeActiveRing() {
+  if (!activeRing || activeRing.kind !== 'alarm') return false;
+  if (!(settings.snooze > 0)) return false;
+  const max = Math.max(0, Number(settings.snoozeMax) || 0);
+  if (max > 0 && (activeRing.snoozeCount || 0) >= max) return false;
+  return true;
+}
+
+function setupRingChallenge() {
+  const wrap = $('#ringChallenge');
+  const prompt = $('#ringChallengePrompt');
+  const input = $('#ringChallengeAnswer');
+  const err = $('#ringChallengeError');
+  ringChallengeAnswer = '';
+  if (input) input.value = '';
+  if (err) err.textContent = '';
+  const needsMath = activeRing && activeRing.kind === 'alarm' && settings.dismissChallenge === 'math';
+  if (wrap) wrap.hidden = !needsMath;
+  if (!needsMath) return;
+  const a = 10 + Math.floor(Math.random() * 20);
+  const b = 10 + Math.floor(Math.random() * 20);
+  ringChallengeAnswer = String(a + b);
+  if (prompt) prompt.textContent = `To dismiss, solve: ${a} + ${b} = ?`;
+  if (input) setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) {} }, 50);
 }
 
 function showNextRing() {
@@ -603,30 +631,45 @@ function showNextRing() {
   if (!activeRing) return;
 
   const ring = activeRing;
+  ring.snoozeCount = Number(ring.snoozeCount) || 0;
   $('#ringKicker').textContent = ring.kind === 'timer' ? 'Timer' : 'Alarm';
   $('#ringTitle').textContent = ring.title;
   $('#ringSub').textContent = ring.sub || '';
   $('#ringOverlay').hidden = false;
 
   const snoozeBtn = $('#ringSnooze');
-  const canSnooze = ring.kind === 'alarm' && settings.snooze > 0;
+  const canSnooze = canSnoozeActiveRing();
   snoozeBtn.hidden = !canSnooze;
-  snoozeBtn.textContent = `Snooze ${settings.snooze} min`;
+  snoozeBtn.textContent = settings.snooze > 0 ? `Snooze ${settings.snooze} min` : 'Snooze';
 
   const pulse = $('#ringPulse');
   if (pulse) pulse.style.background = '';
 
-  ringStopSound = playSound(ring.sound || settings.alarmSound, settings.volume / 100, true);
+  setupRingChallenge();
+
+  ringStopSound = playSound(ring.sound || settings.alarmSound, settings.volume / 100, true, { fadeIn: Boolean(settings.alarmVolumeFade) });
   startTitleFlash(ring.kind === 'timer' ? 'Timer done' : 'Alarm');
   if (typeof notifyDesktopRing === 'function') notifyDesktopRing(ring);
 }
 
-function dismissRing() {
+function dismissRing(force) {
+  if (!force && activeRing && activeRing.kind === 'alarm' && settings.dismissChallenge === 'math') {
+    const input = $('#ringChallengeAnswer');
+    const err = $('#ringChallengeError');
+    const answer = String(input ? input.value : '').trim();
+    if (!answer || answer !== ringChallengeAnswer) {
+      if (err) err.textContent = 'Incorrect answer. Solve the problem to stop the alarm.';
+      if (input) { try { input.focus({ preventScroll: true }); } catch (e) {} }
+      return;
+    }
+  }
   if (ringStopSound) {
     ringStopSound();
     ringStopSound = null;
   }
   $('#ringOverlay').hidden = true;
+  const err = $('#ringChallengeError');
+  if (err) err.textContent = '';
   document.title = APP_NAME;
   stopTitleFlash();
   activeRing = null;
@@ -637,9 +680,17 @@ function dismissRing() {
 
 function snoozeRing() {
   if (!activeRing || activeRing.kind !== 'alarm') return;
+  if (!canSnoozeActiveRing()) return;
   const ring = { ...activeRing };
   const minutes = settings.snooze;
-  dismissRing();
+  const nextCount = (Number(ring.snoozeCount) || 0) + 1;
+  // dismiss without challenge
+  if (ringStopSound) { ringStopSound(); ringStopSound = null; }
+  $('#ringOverlay').hidden = true;
+  document.title = APP_NAME;
+  stopTitleFlash();
+  activeRing = null;
+  if (typeof notifyDesktopRingDismissed === 'function') notifyDesktopRingDismissed();
   if (minutes > 0) {
     snoozes.push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -648,11 +699,14 @@ function snoozeRing() {
       sub: ring.sub || '',
       sound: ring.sound || 'default',
       dueAt: Date.now() + minutes * 60000,
+      snoozeCount: nextCount,
     });
     saveSnoozes();
     refreshAlarmSchedule();
     toast(`Snoozed for ${minutes} min.`);
   }
+  refreshAlarmSchedule();
+  if (ringQueue.length) setTimeout(showNextRing, 260);
 }
 
 function startTitleFlash(label) {
@@ -673,6 +727,15 @@ function stopTitleFlash() {
 }
 
 function initRingControls() {
-  $('#ringStop').addEventListener('click', dismissRing);
+  $('#ringStop').addEventListener('click', () => dismissRing(false));
   $('#ringSnooze').addEventListener('click', snoozeRing);
+  const answer = $('#ringChallengeAnswer');
+  if (answer) {
+    answer.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        dismissRing(false);
+      }
+    });
+  }
 }

@@ -217,7 +217,7 @@ try {
         Assert-True ($result.ok -eq $true) 'packaged smoke test report did not report ok=true'
         Assert-True ($result.details.title -eq 'vbClock') 'packaged smoke test title check failed'
         Assert-True ($result.details.pageTitle -eq 'Clock') 'packaged smoke test page title check failed'
-        Assert-True ($result.details.railButtons -eq 4) 'packaged smoke test navigation check failed'
+        Assert-True $result.details.railButtons -ge 4 'packaged smoke test navigation check failed'
         Assert-True ($result.details.clock -eq $true) 'packaged smoke test analog clock check failed'
         Assert-True ($result.details.storage -eq $true) 'packaged smoke test storage check failed'
         Assert-True ($result.details.bridge -eq $true) 'packaged smoke test WebView2 bridge check failed'

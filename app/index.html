@@ -29,6 +29,10 @@
           <span>Timer</span>
           <i class="rail-dot" id="timerDot" hidden></i>
         </button>
+        <button class="rail-btn" data-view="stopwatch" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4"/><path d="M10 2h4"/><path d="M18 5l1.5-1.5"/></svg>
+          <span>Stopwatch</span>
+        </button>
       </nav>
 
       <div class="rail-foot">
@@ -78,6 +82,7 @@
                 <span id="zoneName">Local time</span>
                 <span id="zoneAbbr" class="zone-abbr"></span>
               </button>
+              <button class="ghost-btn" id="standbyBtn" type="button" title="Dimmed full-screen bedside clock">Bedside mode</button>
             </div>
             <p class="hint">Every detail — face, hands, time zone, theme — is in Settings.</p>
           </div>
@@ -194,6 +199,46 @@
             </div>
 
             <div class="presets" id="timerPresets"></div>
+
+            <div class="card timer-quick">
+              <div class="card-head">
+                <h2 class="card-title">Quick timers</h2>
+                <span class="muted small">Run multiple labeled timers</span>
+              </div>
+              <div class="quick-timer-form">
+                <input type="text" id="quickTimerLabel" class="input" maxlength="32" placeholder="Label (e.g. Tea)" />
+                <div class="quick-timer-buttons">
+                  <button type="button" class="ghost-btn" data-add-timer="30">+30s</button>
+                  <button type="button" class="ghost-btn" data-add-timer="60">+1m</button>
+                  <button type="button" class="ghost-btn" data-add-timer="300">+5m</button>
+                  <button type="button" class="ghost-btn" data-add-timer="600">+10m</button>
+                </div>
+              </div>
+              <div class="timer-list" id="timerList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Stopwatch -->
+        <section class="view" id="view-stopwatch" aria-label="Stopwatch">
+          <div class="timer-wrap">
+            <div class="stopwatch-display">
+              <div class="timer-time" id="stopwatchTime">00:00.00</div>
+              <div class="timer-sub" id="stopwatchSub">Ready</div>
+            </div>
+            <div class="timer-controls">
+              <button class="primary-btn" id="swStart" type="button">Start</button>
+              <button class="ghost-btn" id="swLap" type="button">Lap</button>
+              <button class="ghost-btn" id="swReset" type="button">Reset</button>
+              <button class="ghost-btn" id="swCopy" type="button">Copy</button>
+            </div>
+            <div class="card list-card">
+              <div class="card-head">
+                <h2 class="card-title">Laps</h2>
+                <span class="muted small" id="lapCount"></span>
+              </div>
+              <div class="lap-list" id="lapList"></div>
+            </div>
           </div>
         </section>
 
@@ -215,10 +260,24 @@
       <p class="ring-kicker" id="ringKicker">Alarm</p>
       <h2 class="ring-title" id="ringTitle">Alarm</h2>
       <p class="ring-sub" id="ringSub"></p>
+      <div class="ring-challenge" id="ringChallenge" hidden>
+        <p class="ring-challenge-prompt" id="ringChallengePrompt"></p>
+        <input type="text" id="ringChallengeAnswer" class="input" inputmode="numeric" autocomplete="off" placeholder="Answer" />
+        <p class="ring-challenge-error" id="ringChallengeError"></p>
+      </div>
       <div class="ring-actions">
         <button class="ghost-btn" id="ringSnooze" type="button">Snooze</button>
         <button class="primary-btn" id="ringStop" type="button">Stop</button>
       </div>
+    </div>
+  </div>
+
+  <div class="standby" id="standbyOverlay" hidden>
+    <div class="standby-inner">
+      <div class="standby-time" id="standbyTime">--:--</div>
+      <div class="standby-date" id="standbyDate"></div>
+      <div class="standby-next" id="standbyNext"></div>
+      <button class="ghost-btn standby-exit" id="standbyExit" type="button">Exit bedside mode</button>
     </div>
   </div>
 
@@ -229,6 +288,7 @@
   <script src="js/clock.js"></script>
   <script src="js/alarms.js"></script>
   <script src="js/timer.js"></script>
+  <script src="js/stopwatch.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/updater.js"></script>
   <script src="js/desktop.js"></script>

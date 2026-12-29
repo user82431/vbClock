@@ -1,12 +1,23 @@
 # vbClock v2.2.0
 
 vbClock 2.2.0 adds alarm editing, tray/background mode, startup-with-system,
-more reliable background alarms/timers, lower idle resource use, and a few fixes.
+more reliable background alarms/timers, lower idle resource use, stopwatch/timer
+improvements, and bedside/heavy-sleeper alarm options.
 
 ## What's new in 2.2.0
 
 - **Edit alarms:** existing alarms can be edited in place (time, label, once/date
   or weekly days, sound, enabled state) from the alarm list.
+- **Stopwatch:** new Stopwatch tab with start/pause/resume, lap splits, reset,
+  and copy/shareable results.
+- **Multiple labeled timers:** quick-add parallel timers (`+30s`, `+1m`, `+5m`,
+  `+10m`) with labels, pause/restart/remove, and ring/wake support.
+- **Bedside / standby mode:** dimmed full-screen bedside clock (time/date/next
+  alarm) with easy exit (Esc/button).
+- **Heavy-sleeper alarm options:** gradual alarm volume fade-in, snooze limit
+  (or disable snooze), and optional math dismiss challenge.
+- **Custom alarm sound:** pick a local audio file for alarms (stored locally on
+  device). Added AMOLED wallpaper style option.
 - **Tray / background mode:** closing the window keeps vbClock running in the
   system tray/notification area so alarms and timers can still ring (can be
   disabled in Settings). Tray menu: Open vbClock, Check for updates, Exit.

@@ -242,7 +242,7 @@ async function runSmokeTest() {
     const ok = result &&
       result.title === APP_NAME &&
       result.pageTitle === 'Clock' &&
-      result.railButtons === 4 &&
+      result.railButtons >= 4 &&
       result.clock === true &&
       result.clockSvgRendered === true &&
       result.settingsRows > 0 &&

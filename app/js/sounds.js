@@ -1,9 +1,11 @@
-/* vbClock — tiny Web Audio sound engine (no files, works offline) */
+/* vbClock - tiny Web Audio sound engine (no files, works offline) */
 
 'use strict';
 
 let audioCtx = null;
 let audioUnlocked = false;
+let customSoundBuffer = null;
+let customSoundName = '';
 
 function ensureAudio() {
   if (!audioCtx) {
@@ -65,15 +67,101 @@ const SOUND_PATTERNS = {
   },
 };
 
-/**
- * Play a named pattern. Returns a stop function. `volume` is 0…1.
- */
-function playSound(name, volume = 0.7, loop = false) {
+/* ---------- custom alarm audio (IndexedDB) ---------- */
+
+const CUSTOM_SOUND_DB = 'vbclock-audio';
+const CUSTOM_SOUND_STORE = 'files';
+const CUSTOM_SOUND_KEY = 'alarm-custom';
+
+function openCustomSoundDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) { reject(new Error('IndexedDB unavailable')); return; }
+    const req = indexedDB.open(CUSTOM_SOUND_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CUSTOM_SOUND_STORE)) db.createObjectStore(CUSTOM_SOUND_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB error'));
+  });
+}
+
+async function saveCustomSoundFile(file) {
+  const db = await openCustomSoundDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(CUSTOM_SOUND_STORE, 'readwrite');
+    tx.objectStore(CUSTOM_SOUND_STORE).put({ name: file.name, type: file.type || 'audio/mpeg', blob: file }, CUSTOM_SOUND_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('save failed'));
+  });
+  db.close();
+  customSoundName = file.name;
+  await loadCustomSoundBuffer();
+  return customSoundName;
+}
+
+async function clearCustomSoundFile() {
+  const db = await openCustomSoundDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(CUSTOM_SOUND_STORE, 'readwrite');
+    tx.objectStore(CUSTOM_SOUND_STORE).delete(CUSTOM_SOUND_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('delete failed'));
+  });
+  db.close();
+  customSoundBuffer = null;
+  customSoundName = '';
+}
+
+async function loadCustomSoundBuffer() {
+  try {
+    const db = await openCustomSoundDb();
+    const record = await new Promise((resolve, reject) => {
+      const tx = db.transaction(CUSTOM_SOUND_STORE, 'readonly');
+      const req = tx.objectStore(CUSTOM_SOUND_STORE).get(CUSTOM_SOUND_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error || new Error('read failed'));
+    });
+    db.close();
+    if (!record || !record.blob) { customSoundBuffer = null; customSoundName = ''; return null; }
+    customSoundName = record.name || 'Custom sound';
+    const arrayBuffer = await record.blob.arrayBuffer();
+    const ctx = ensureAudio();
+    if (!ctx) return null;
+    customSoundBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    return customSoundBuffer;
+  } catch (err) {
+    customSoundBuffer = null;
+    return null;
+  }
+}
+
+function getCustomSoundName() {
+  return customSoundName;
+}
+
+/* ---------- playback ---------- */
+
+function playSound(name, volume = 0.7, loop = false, opts = {}) {
   const ctx = ensureAudio();
   if (!ctx) return () => {};
-  const pattern = SOUND_PATTERNS[name] || SOUND_PATTERNS.chime;
+  const requested = name === 'default' ? (typeof settings !== 'undefined' ? settings.alarmSound : 'chime') : name;
+  const fadeIn = Boolean(opts && opts.fadeIn);
+  const targetVol = clamp(volume, 0, 1);
+
+  if (requested === 'custom' && customSoundBuffer) {
+    return playBufferSound(ctx, customSoundBuffer, targetVol, loop, fadeIn);
+  }
+
+  const pattern = SOUND_PATTERNS[requested] || SOUND_PATTERNS.chime;
   const master = ctx.createGain();
-  master.gain.value = clamp(volume, 0, 1) * 0.55;
+  const target = targetVol * 0.55;
+  if (fadeIn) {
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.exponentialRampToValueAtTime(Math.max(0.001, target), ctx.currentTime + 8);
+  } else {
+    master.gain.value = target;
+  }
   master.connect(ctx.destination);
 
   const playOnce = () => {
@@ -108,6 +196,44 @@ function playSound(name, volume = 0.7, loop = false) {
       }, 120);
     } catch (err) {
       /* context may be closed */
+    }
+  };
+}
+
+function playBufferSound(ctx, buffer, volume, loop, fadeIn) {
+  const master = ctx.createGain();
+  const target = clamp(volume, 0, 1) * 0.8;
+  if (fadeIn) {
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.exponentialRampToValueAtTime(Math.max(0.001, target), ctx.currentTime + 8);
+  } else {
+    master.gain.value = target;
+  }
+  master.connect(ctx.destination);
+  let source = null;
+
+  const start = () => {
+    try {
+      source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = Boolean(loop);
+      source.connect(master);
+      source.start(0);
+    } catch (err) {
+      /* ignore */
+    }
+  };
+
+  start();
+
+  return function stop() {
+    try {
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.03);
+      if (source) source.stop(ctx.currentTime + 0.08);
+      setTimeout(() => { try { master.disconnect(); } catch (err) {} }, 150);
+    } catch (err) {
+      /* ignore */
     }
   };
 }

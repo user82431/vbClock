@@ -11,13 +11,15 @@ function sanitizeSettings(raw) {
   if (!['light', 'dark'].includes(s.theme)) s.theme = 'light';
   if (!FONTS[s.font]) s.font = 'lexend';
   if (!['comfortable', 'compact'].includes(s.density)) s.density = 'comfortable';
-  if (!['plain', 'gradient', 'grid'].includes(s.wallpaper)) s.wallpaper = 'plain';
+  if (!['plain', 'gradient', 'grid', 'amoled'].includes(s.wallpaper)) s.wallpaper = 'plain';
   if (!['arabic', 'roman', 'none'].includes(s.numerals)) s.numerals = 'arabic';
   if (!['none', 'hours', 'all'].includes(s.ticks)) s.ticks = 'all';
   if (!HAND_STYLES[s.handStyle]) s.handStyle = 'slim';
   if (!ZONE_LABELS.has(s.timeZone)) s.timeZone = 'local';
-  if (!['chime', 'bell', 'beep', 'digital', 'gentle'].includes(s.alarmSound)) s.alarmSound = 'chime';
-  if (!['chime', 'bell', 'beep', 'digital', 'gentle'].includes(s.timerSound)) s.timerSound = 'bell';
+  if (!['chime', 'bell', 'beep', 'digital', 'gentle', 'custom'].includes(s.alarmSound)) s.alarmSound = 'chime';
+  if (!['chime', 'bell', 'beep', 'digital', 'gentle', 'custom'].includes(s.timerSound)) s.timerSound = 'bell';
+  if (!['none', 'math'].includes(s.dismissChallenge)) s.dismissChallenge = 'none';
+  s.alarmSoundCustomName = String(s.alarmSoundCustomName || '').slice(0, 80);
   if (s.accent !== 'auto' && !/^#[0-9a-fA-F]{6}$/.test(String(s.accent))) s.accent = 'auto';
   if (!/^#[0-9a-fA-F]{6}$/.test(String(s.secondColor))) s.secondColor = '#e11d48';
 
@@ -26,10 +28,11 @@ function sanitizeSettings(raw) {
   s.utcOffset = clamp(Number(s.utcOffset) || 0, -12, 14);
   s.volume = clamp(Math.round(Number.isFinite(Number(s.volume)) ? Number(s.volume) : 70), 0, 100);
   s.snooze = clamp(Math.round(Number.isFinite(Number(s.snooze)) ? Number(s.snooze) : 5), 0, 30);
+  s.snoozeMax = clamp(Math.round(Number.isFinite(Number(s.snoozeMax)) ? Number(s.snoozeMax) : 0), 0, 10);
   s.timerDefault = clamp(Math.round(Number(s.timerDefault) || 5), 1, 180);
 
   ['showSeconds', 'smoothSeconds', 'hour24', 'faceRing', 'useAccentSecond', 'showDigital',
-    'showDate', 'tickSound', 'reducedMotion', 'autoUpdate', 'startWithSystem', 'runInBackground'].forEach((key) => {
+    'showDate', 'tickSound', 'reducedMotion', 'autoUpdate', 'startWithSystem', 'runInBackground', 'alarmVolumeFade'].forEach((key) => {
     s[key] = Boolean(s[key]);
   });
 

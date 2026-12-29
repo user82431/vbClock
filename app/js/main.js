@@ -30,6 +30,9 @@ function heartbeat() {
   checkSnoozes(now);
   checkAlarms(parts);
   if (typeof updateAlarmCountdowns === 'function') updateAlarmCountdowns();
+  if (typeof tickStopwatch === 'function') tickStopwatch(now);
+  if (typeof tickExtraTimers === 'function') tickExtraTimers(now);
+  if (typeof updateBedsideMode === 'function') updateBedsideMode(parts);
 
   if (settings.tickSound && !document.hidden && !isDesktopHidden()) playTick();
 
@@ -60,14 +63,74 @@ function onVisibilityChange() {
   refreshAlarmSchedule();
 }
 
+function initBedsideMode() {
+  const btn = $('#standbyBtn');
+  const overlay = $('#standbyOverlay');
+  const exit = $('#standbyExit');
+  if (!btn || !overlay) return;
+  const close = () => {
+    overlay.hidden = true;
+    document.documentElement.classList.remove('standby-active');
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); } catch (err) {}
+  };
+  btn.addEventListener('click', () => {
+    overlay.hidden = false;
+    document.documentElement.classList.add('standby-active');
+    updateBedsideMode(getLiveParts(Date.now()));
+    try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (err) {}
+  });
+  if (exit) exit.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) close(); });
+}
+
+function updateBedsideMode(parts) {
+  const overlay = $('#standbyOverlay');
+  if (!overlay || overlay.hidden) return;
+  const timeEl = $('#standbyTime');
+  const dateEl = $('#standbyDate');
+  const nextEl = $('#standbyNext');
+  if (timeEl) timeEl.textContent = formatClock(parts.h, parts.m, parts.s, settings.showSeconds);
+  if (dateEl) dateEl.textContent = `${WEEKDAYS[parts.weekday]}, ${MONTHS[parts.month - 1]} ${parts.day}`;
+  if (nextEl) {
+    let nextText = '';
+    if (typeof nextAlarmRingAt === 'function' && Array.isArray(alarms)) {
+      const now = Date.now();
+      let best = 0;
+      let bestLabel = '';
+      alarms.forEach((a) => {
+        const at = a.enabled ? nextAlarmRingAt(a, now) : 0;
+        if (at && (!best || at < best)) { best = at; bestLabel = a.label || 'Alarm'; }
+      });
+      if (best) nextText = `Next alarm: ${bestLabel} in ${formatTimeUntil(best - now)}`;
+    }
+    nextEl.textContent = nextText;
+  }
+}
+
 function init() {
   initDesktopBridge();
   initAlarmForm();
   initAlarmList();
   initRingControls();
   initTimer();
+  if (typeof initStopwatch === 'function') initStopwatch();
   initSettings();
   initUpdater();
+  initBedsideMode();
+  if (typeof loadCustomSoundBuffer === 'function') {
+    loadCustomSoundBuffer().then(() => {
+      if (typeof getCustomSoundName === 'function') {
+        const name = getCustomSoundName();
+        if (name && !settings.alarmSoundCustomName) {
+          settings.alarmSoundCustomName = name;
+          saveSettings();
+        }
+      }
+      const nameEl = document.getElementById('customSoundName');
+      if (nameEl) nameEl.textContent = settings.alarmSoundCustomName || (typeof getCustomSoundName === 'function' && getCustomSoundName()) || 'No file selected';
+    }).catch(() => {});
+  }
 
   applySettings();
   renderAlarms();

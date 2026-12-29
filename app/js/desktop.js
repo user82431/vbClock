@@ -203,6 +203,9 @@ function computeNextWakeAt(now) {
   if (typeof timer !== 'undefined' && timer && timer.running) {
     consider(Number(timer.endAt));
   }
+  if (typeof extraTimers !== 'undefined' && Array.isArray(extraTimers)) {
+    extraTimers.forEach((t) => { if (t && t.running) consider(Number(t.endAt)); });
+  }
   return next;
 }
 

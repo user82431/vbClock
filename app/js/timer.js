@@ -210,6 +210,8 @@ function initTimer() {
       }
     });
   });
+
+  initQuickTimers();
 }
 
 function onTimerDefaultChanged() {
@@ -217,4 +219,111 @@ function onTimerDefaultChanged() {
     writeTimerInputs(settings.timerDefault * 60000);
     setTimerFromInputs();
   }
+}
+
+/* ---------- multiple labeled quick timers ---------- */
+
+let extraTimers = [];
+
+function extraTimerRemaining(t, now) {
+  return t.running ? Math.max(0, t.endAt - now) : t.remaining;
+}
+
+function renderExtraTimers() {
+  const list = $('#timerList');
+  if (!list) return;
+  const now = Date.now();
+  list.textContent = '';
+  if (!extraTimers.length) {
+    list.append(h('div', 'empty-state', 'No extra timers. Add one with a label and quick button.'));
+    return;
+  }
+  extraTimers.forEach((t) => {
+    const row = h('div', 'lap-item timer-row');
+    const left = h('div', 'timer-row-main');
+    left.append(h('span', 'lap-name', t.label || 'Timer'));
+    left.append(h('span', 'muted small', t.running ? 'Running' : (t.done ? 'Done' : 'Paused')));
+    row.append(left);
+    row.append(h('span', 'lap-total', formatDuration(extraTimerRemaining(t, now))));
+    const actions = h('div', 'timer-row-actions');
+    const toggle = h('button', 'mini-btn', t.running ? 'Pause' : (extraTimerRemaining(t, now) <= 0 ? 'Restart' : 'Start'));
+    toggle.type = 'button';
+    toggle.addEventListener('click', () => toggleExtraTimer(t.id));
+    const del = h('button', 'icon-btn danger');
+    del.type = 'button';
+    del.title = 'Remove timer';
+    del.setAttribute('aria-label', 'Remove timer');
+    del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    del.addEventListener('click', () => removeExtraTimer(t.id));
+    actions.append(toggle, del);
+    row.append(actions);
+    list.append(row);
+  });
+}
+
+function addExtraTimer(seconds) {
+  const labelInput = $('#quickTimerLabel');
+  const label = (labelInput && labelInput.value ? labelInput.value : '').trim() || `Timer ${extraTimers.length + 1}`;
+  const now = Date.now();
+  const ms = Math.max(1000, Math.round(Number(seconds) || 60) * 1000);
+  extraTimers.push({ id: `${now}-${Math.random().toString(36).slice(2, 7)}`, label, duration: ms, remaining: ms, endAt: now + ms, running: true, done: false });
+  if (labelInput) labelInput.value = '';
+  unlockAudio();
+  renderExtraTimers();
+  refreshAlarmSchedule();
+}
+
+function toggleExtraTimer(id) {
+  const t = extraTimers.find((x) => x.id === id);
+  if (!t) return;
+  const now = Date.now();
+  if (t.running) {
+    t.remaining = Math.max(0, t.endAt - now);
+    t.running = false;
+  } else {
+    if (t.remaining <= 0) { t.remaining = t.duration; t.done = false; }
+    t.endAt = now + t.remaining;
+    t.running = true;
+    t.done = false;
+    unlockAudio();
+  }
+  renderExtraTimers();
+  refreshAlarmSchedule();
+}
+
+function removeExtraTimer(id) {
+  extraTimers = extraTimers.filter((x) => x.id !== id);
+  renderExtraTimers();
+  refreshAlarmSchedule();
+}
+
+function tickExtraTimers(now) {
+  let changed = false;
+  extraTimers.forEach((t) => {
+    if (!t.running) return;
+    if (now >= t.endAt) {
+      t.running = false;
+      t.remaining = 0;
+      t.done = true;
+      changed = true;
+      enqueueRing({
+        kind: 'timer',
+        title: t.label || 'Timer complete',
+        sub: 'Your countdown has finished.',
+        sound: settings.timerSound,
+      });
+    }
+  });
+  if (changed || extraTimers.some((t) => t.running)) {
+    renderExtraTimers();
+  }
+}
+
+function initQuickTimers() {
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-add-timer]');
+    if (!btn) return;
+    addExtraTimer(Number(btn.dataset.addTimer) || 60);
+  });
+  renderExtraTimers();
 }
