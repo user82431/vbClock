@@ -53,6 +53,26 @@ const SETTINGS_SCHEMA = [
     ],
   },
   {
+    title: 'Background & startup',
+    hint: 'Control whether closing vbClock keeps it running for alarms and timers.',
+    items: [
+      {
+        key: 'runInBackground',
+        label: 'Keep running in background',
+        hint: 'When off, closing the window exits vbClock completely.',
+        type: 'toggle',
+        show: () => typeof hasDesktopShell === 'function' && hasDesktopShell(),
+      },
+      {
+        key: 'startWithSystem',
+        label: 'Start with system',
+        hint: 'Launch vbClock in the tray when you sign in. Alarms still ring.',
+        type: 'toggle',
+        show: () => typeof hasDesktopShell === 'function' && hasDesktopShell(),
+      },
+    ],
+  },
+  {
     title: 'Updates',
     hint: 'Scan GitHub Releases for updates. On Windows, newer versions download, verify and install automatically.',
     items: [
@@ -275,6 +295,8 @@ function syncSettingsUI() {
     }
     const color = row.querySelector('input[type="color"][data-key]');
     if (color) color.value = settings[key] === 'auto' ? effectiveAccent() : settings[key];
+    const toggle = row.querySelector('input[type="checkbox"][data-key]');
+    if (toggle) toggle.checked = Boolean(settings[key]);
   });
 
   $$('.setting-row[data-key] .swatch', root).forEach((swatch) => {
@@ -297,6 +319,12 @@ function updateSetting(key, value) {
   }
   if (key === 'autoUpdate' && typeof onAutoUpdateChanged === 'function') {
     onAutoUpdateChanged(Boolean(value));
+  }
+  if (key === 'startWithSystem' && typeof onStartWithSystemChanged === 'function') {
+    onStartWithSystemChanged(Boolean(value));
+  }
+  if (key === 'runInBackground' && typeof onRunInBackgroundChanged === 'function') {
+    onRunInBackgroundChanged(Boolean(value));
   }
 }
 
@@ -395,13 +423,21 @@ function importData() {
 
         settings = sanitizeSettings(nextSettings);
         alarms = sanitizeAlarms(Array.isArray(data.alarms) ? data.alarms : []);
+        snoozes = [];
 
         saveSettings();
         saveAlarms();
+        saveSnoozes();
         applySettings();
         renderSettings();
         renderAlarms();
         if (typeof onTimerDefaultChanged === 'function') onTimerDefaultChanged();
+        if (typeof onStartWithSystemChanged === 'function') {
+          onStartWithSystemChanged(Boolean(settings.startWithSystem));
+        }
+        if (typeof onRunInBackgroundChanged === 'function') {
+          onRunInBackgroundChanged(Boolean(settings.runInBackground));
+        }
         toast('Import complete.');
       } catch (err) {
         toast('That file is not valid vbClock data.');
@@ -417,13 +453,16 @@ function resetAllData() {
   try {
     localStorage.removeItem(KEY_SETTINGS);
     localStorage.removeItem(KEY_ALARMS);
+    localStorage.removeItem(KEY_SNOOZES);
   } catch (err) {
     /* ignore */
   }
   settings = sanitizeSettings({});
   alarms = [];
+  snoozes = [];
   saveSettings();
   saveAlarms();
+  saveSnoozes();
   applySettings();
   renderSettings();
   renderAlarms();
@@ -432,6 +471,8 @@ function resetAllData() {
   writeTimerInputs(settings.timerDefault * 60000);
   setTimerFromInputs();
   if (typeof onAutoUpdateChanged === 'function') onAutoUpdateChanged(true);
+  if (typeof onStartWithSystemChanged === 'function') onStartWithSystemChanged(false);
+  if (typeof onRunInBackgroundChanged === 'function') onRunInBackgroundChanged(true);
   toast('Everything is back to defaults.');
 }
 

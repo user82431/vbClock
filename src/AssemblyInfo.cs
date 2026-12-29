@@ -6,5 +6,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("vbClock")]
 [assembly: AssemblyCopyright("vbClock")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
+

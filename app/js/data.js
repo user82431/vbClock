@@ -5,6 +5,7 @@
 const APP_NAME = 'vbClock';
 const KEY_SETTINGS = 'vbclock.settings.v1';
 const KEY_ALARMS = 'vbclock.alarms.v1';
+const KEY_SNOOZES = 'vbclock.snoozes.v1';
 const KEY_VIEW = 'vbclock.view.v1';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -223,6 +224,10 @@ const DEFAULTS = {
   /* Timer */
   timerDefault: 5,
   timerSound: 'bell',
+
+  /* Background */
+  runInBackground: true,
+  startWithSystem: false,
 
   /* Updates */
   autoUpdate: true,

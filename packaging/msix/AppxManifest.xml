@@ -15,7 +15,7 @@
 
   <Identity Name="user82431.vbClock"
             Publisher="CN=user82431"
-            Version="2.1.0.0"
+            Version="2.2.0.0"
             ProcessorArchitecture="x64" />
 
   <Properties>
@@ -58,3 +58,4 @@
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>
+

@@ -140,6 +140,7 @@ try {
         'app\styles.css',
         'app\js\main.js',
         'app\js\updater.js',
+        'app\js\desktop.js',
         'app\fonts\Lexend-400.ttf',
         'LICENSE',
         'README.md',

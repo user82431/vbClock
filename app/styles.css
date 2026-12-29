@@ -528,6 +528,28 @@ button {
   flex: 1;
 }
 
+.form-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.form-actions .grow {
+  flex: 1;
+}
+
+.switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  cursor: pointer;
+}
+
+.switch-row-text {
+  font-size: 14px;
+  color: var(--text);
+}
+
 .repeat-mode {
   align-self: flex-start;
 }
@@ -739,6 +761,11 @@ select.input {
   opacity: 0.5;
 }
 
+.alarm-item.is-editing {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
 .alarm-main {
   flex: 1;
   min-width: 0;
@@ -774,6 +801,16 @@ select.input {
 .alarm-repeat {
   color: var(--muted);
   font-size: 12px;
+}
+
+.alarm-next {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.alarm-next:empty {
+  display: none;
 }
 
 .empty-state {

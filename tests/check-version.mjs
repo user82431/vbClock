@@ -78,8 +78,13 @@ assert.ok(installer.includes("GetEnv('VBCLOCK_AUTOUPDATE') = '1'"), 'vbClock.iss
 
 const indexHtml = read('app/index.html');
 assert.ok(indexHtml.includes('<script src="js/updater.js"></script>'), 'app/index.html must load the updater UI');
+assert.ok(indexHtml.includes('<script src="js/desktop.js"></script>'), 'app/index.html must load the desktop bridge');
 const updaterJs = read('app/js/updater.js');
 assert.ok(updaterJs.includes('vbclock:update'), 'app/js/updater.js must use the update bridge');
+const desktopJs = read('app/js/desktop.js');
+assert.ok(desktopJs.includes('vbclock:schedule'), 'desktop.js must report alarm/timer schedules to the shell');
+assert.ok(desktopJs.includes('vbclock:ring'), 'desktop.js must notify the shell when an alarm/timer rings');
+assert.ok(desktopJs.includes('startWithSystem'), 'desktop.js must support the startup setting');
 const nativeUpdater = read('src/Updater.cs');
 assert.ok(
   nativeUpdater.includes('https://api.github.com/repos/user82431/vbClock/releases/latest'),

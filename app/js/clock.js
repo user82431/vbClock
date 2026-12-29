@@ -29,7 +29,7 @@ function sanitizeSettings(raw) {
   s.timerDefault = clamp(Math.round(Number(s.timerDefault) || 5), 1, 180);
 
   ['showSeconds', 'smoothSeconds', 'hour24', 'faceRing', 'useAccentSecond', 'showDigital',
-    'showDate', 'tickSound', 'reducedMotion', 'autoUpdate'].forEach((key) => {
+    'showDate', 'tickSound', 'reducedMotion', 'autoUpdate', 'startWithSystem', 'runInBackground'].forEach((key) => {
     s[key] = Boolean(s[key]);
   });
 
@@ -203,6 +203,12 @@ function applySettings() {
   if (typeof updateTimerDisplay === 'function' && $('#timerTime')) updateTimerDisplay();
   if (typeof syncSettingVisibility === 'function') syncSettingVisibility();
 
+  if (clockLoopRunning) {
+    stopClockLoop();
+    startClockLoop();
+  }
+  if (typeof refreshAlarmSchedule === 'function') refreshAlarmSchedule();
+
   // Let the Windows shell match its title bar to the app theme.
   if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
     try {
@@ -330,8 +336,12 @@ function updateDigital(parts) {
   }
 }
 
-function clockFrame() {
-  const now = Date.now();
+let clockLoopRunning = false;
+let clockRafId = 0;
+let clockTimeoutId = 0;
+let clockLastSecond = -1;
+
+function renderClockFrame(now) {
   const parts = getLiveParts(now);
   const fraction = settings.smoothSeconds ? (now % 1000) / 1000 : 0;
   const seconds = parts.s + fraction;
@@ -342,8 +352,53 @@ function clockFrame() {
 
   updateDigital(parts);
   if (typeof updateTimerDisplay === 'function') updateTimerDisplay();
+}
 
-  requestAnimationFrame(clockFrame);
+function scheduleClockFrame() {
+  if (!clockLoopRunning || document.hidden) return;
+  const now = Date.now();
+  // Only drive the SVG at display refresh rate when the sweeping second hand
+  // really needs it. Otherwise wake once per second instead of 60 times.
+  if (settings.showSeconds && settings.smoothSeconds && !settings.reducedMotion) {
+    clockRafId = requestAnimationFrame(clockFrame);
+    return;
+  }
+  const second = Math.floor(now / 1000);
+  if (clockLastSecond === second) {
+    const delay = Math.max(8, 1000 - (now % 1000) + 4);
+    clockTimeoutId = setTimeout(clockFrame, delay);
+  } else {
+    clockTimeoutId = setTimeout(clockFrame, 0);
+  }
+}
+
+function clockFrame() {
+  clockRafId = 0;
+  clockTimeoutId = 0;
+  if (!clockLoopRunning || document.hidden) return;
+  const now = Date.now();
+  clockLastSecond = Math.floor(now / 1000);
+  renderClockFrame(now);
+  scheduleClockFrame();
+}
+
+function startClockLoop() {
+  if (clockLoopRunning || document.hidden) return;
+  clockLoopRunning = true;
+  clockLastSecond = -1;
+  clockFrame();
+}
+
+function stopClockLoop() {
+  clockLoopRunning = false;
+  if (clockRafId) {
+    cancelAnimationFrame(clockRafId);
+    clockRafId = 0;
+  }
+  if (clockTimeoutId) {
+    clearTimeout(clockTimeoutId);
+    clockTimeoutId = 0;
+  }
 }
 
 /* ---------- header bits ---------- */

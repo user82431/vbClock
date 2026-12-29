@@ -6,10 +6,13 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+using Timer = System.Windows.Forms.Timer;
 
 namespace VbClock
 {
@@ -17,16 +20,37 @@ namespace VbClock
     {
         private const string AppTitle = "vbClock";
         private const string VirtualHost = "vbclock.local";
+        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunValueName = "vbClock";
+        private const int WakePollMs = 15000;
+        private const int SuspendDelayMs = 900;
 
         private readonly WebView2 webView;
         private readonly Label loadingLabel;
         private readonly string stateFile;
         private readonly bool smokeTest;
         private readonly string smokeReportFile;
+        private readonly bool startInBackground;
+        private readonly bool exitOnClose;
         private readonly Timer smokeTimer;
         private readonly UpdateManager updater;
+        private readonly Timer wakeTimer;
+        private readonly Timer suspendTimer;
+        private readonly Timer instanceTimer;
+        private readonly EventWaitHandle showEvent;
+        private readonly NotifyIcon trayIcon;
+        private readonly ContextMenuStrip trayMenu;
+        private readonly ToolStripMenuItem trayOpenItem;
+        private readonly ToolStripMenuItem trayUpdateItem;
+        private readonly ToolStripMenuItem trayExitItem;
         private bool smokeCompleted;
         private bool closingForUpdate;
+        private bool allowClose;
+        private bool trayReady;
+        private bool pendingWake;
+        private bool runInBackground = true;
+        private long nextWakeAtUtcTicks;
+        private Icon appIcon;
 
         private string currentTheme = "light";
         private string currentAccent = "#0067c0";
@@ -34,10 +58,13 @@ namespace VbClock
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        public MainForm(bool smokeTest, string userDataDir, string smokeReportFile, bool updatesDisabled)
+        public MainForm(bool smokeTest, string userDataDir, string smokeReportFile, bool updatesDisabled, bool startInBackground, bool exitOnClose, EventWaitHandle showEvent)
         {
             this.smokeTest = smokeTest;
             this.smokeReportFile = smokeReportFile;
+            this.startInBackground = startInBackground && !smokeTest;
+            this.exitOnClose = exitOnClose;
+            this.showEvent = showEvent;
 
             Text = AppTitle;
             StartPosition = FormStartPosition.CenterScreen;
@@ -52,7 +79,8 @@ namespace VbClock
             }
             try
             {
-                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                Icon = appIcon;
             }
             catch
             {
@@ -76,11 +104,54 @@ namespace VbClock
             webView.DefaultBackgroundColor = BackgroundColorForTheme(currentTheme);
             webView.CreationProperties = new CoreWebView2CreationProperties
             {
-                UserDataFolder = Path.Combine(appData, "WebView2")
+                UserDataFolder = Path.Combine(appData, "WebView2"),
+                // Allow alarm audio to play even when the app was started in the
+                // background/tray without a prior user gesture.
+                AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required"
             };
             webView.CoreWebView2InitializationCompleted += OnWebViewInitialized;
             webView.NavigationCompleted += OnNavigationCompleted;
             webView.WebMessageReceived += OnWebMessageReceived;
+
+            wakeTimer = new Timer();
+            wakeTimer.Interval = WakePollMs;
+            wakeTimer.Tick += OnWakeTimerTick;
+
+            suspendTimer = new Timer();
+            suspendTimer.Interval = SuspendDelayMs;
+            suspendTimer.Tick += OnSuspendTimerTick;
+
+            if (this.showEvent != null)
+            {
+                instanceTimer = new Timer();
+                instanceTimer.Interval = 400;
+                instanceTimer.Tick += OnInstanceTimerTick;
+                instanceTimer.Start();
+            }
+
+            trayMenu = new ContextMenuStrip();
+            trayOpenItem = new ToolStripMenuItem("Open vbClock", null, OnTrayOpenClick);
+            trayUpdateItem = new ToolStripMenuItem("Check for updates", null, OnTrayCheckUpdatesClick);
+            trayExitItem = new ToolStripMenuItem("Exit", null, OnTrayExitClick);
+            trayMenu.Items.Add(trayOpenItem);
+            trayMenu.Items.Add(trayUpdateItem);
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add(trayExitItem);
+
+            trayIcon = new NotifyIcon();
+            trayIcon.Text = AppTitle;
+            trayIcon.Icon = appIcon != null ? appIcon : SystemIcons.Application;
+            trayIcon.ContextMenuStrip = trayMenu;
+            trayIcon.Visible = !smokeTest;
+            trayIcon.DoubleClick += OnTrayOpenClick;
+            trayReady = !smokeTest;
+
+            if (this.startInBackground)
+            {
+                ShowInTaskbar = false;
+                WindowState = FormWindowState.Minimized;
+                Opacity = 0;
+            }
 
             loadingLabel = new Label();
             loadingLabel.Dock = DockStyle.Fill;
@@ -120,6 +191,15 @@ namespace VbClock
             catch (Exception ex)
             {
                 ShowFatal(ex);
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (startInBackground)
+            {
+                BeginInvoke(new Action(HideToTray));
             }
         }
 
@@ -183,6 +263,13 @@ namespace VbClock
             loadingLabel.Visible = false;
             webView.Visible = true;
             webView.BringToFront();
+            SendStartupStatus();
+
+            if (pendingWake)
+            {
+                pendingWake = false;
+                PostToWebView(new Dictionary<string, object> { { "type", "vbclock:wake" } });
+            }
 
             if (smokeTest)
             {
@@ -405,14 +492,74 @@ namespace VbClock
                 {
                     ApplyAccent(Convert.ToString(value));
                 }
-                if (message.TryGetValue("type", out value) &&
-                    string.Equals(Convert.ToString(value), "vbclock:update", StringComparison.Ordinal))
+                if (message.TryGetValue("type", out value))
                 {
-                    HandleUpdateMessage(message);
+                    string type = Convert.ToString(value);
+                    if (string.Equals(type, "vbclock:update", StringComparison.Ordinal))
+                    {
+                        HandleUpdateMessage(message);
+                    }
+                    else if (string.Equals(type, "vbclock:schedule", StringComparison.Ordinal))
+                    {
+                        long nextAt = 0;
+                        if (message.TryGetValue("nextAt", out value) && value != null)
+                        {
+                            try { nextAt = Convert.ToInt64(value, CultureInfo.InvariantCulture); } catch { nextAt = 0; }
+                        }
+                        ScheduleNextWake(nextAt);
+                    }
+                    else if (string.Equals(type, "vbclock:ring", StringComparison.Ordinal))
+                    {
+                        HandleRingMessage(message);
+                    }
+                    else if (string.Equals(type, "vbclock:ring-dismissed", StringComparison.Ordinal))
+                    {
+                        if (IsUiHidden()) ScheduleSuspend();
+                    }
+                    else if (string.Equals(type, "vbclock:startup", StringComparison.Ordinal))
+                    {
+                        HandleStartupMessage(message);
+                    }
+                    else if (string.Equals(type, "vbclock:background", StringComparison.Ordinal))
+                    {
+                        bool enabled = true;
+                        if (message.TryGetValue("enabled", out value) && value != null)
+                        {
+                            try { enabled = Convert.ToBoolean(value, CultureInfo.InvariantCulture); } catch { enabled = true; }
+                        }
+                        runInBackground = enabled;
+                    }
                 }
             }
             catch
             {
+            }
+        }
+
+        private void HandleStartupMessage(Dictionary<string, object> message)
+        {
+            object value;
+            string action = message.TryGetValue("action", out value) ? Convert.ToString(value) : "";
+            if (string.Equals(action, "get", StringComparison.Ordinal))
+            {
+                SendStartupStatus();
+                return;
+            }
+            if (string.Equals(action, "set", StringComparison.Ordinal))
+            {
+                bool enabled = false;
+                if (message.TryGetValue("enabled", out value) && value != null)
+                {
+                    try { enabled = Convert.ToBoolean(value, CultureInfo.InvariantCulture); } catch { enabled = false; }
+                }
+                string error = SetStartupEnabled(enabled);
+                bool actual = IsStartupEnabled();
+                Dictionary<string, object> status = new Dictionary<string, object>();
+                status["type"] = "vbclock:startup-status";
+                status["supported"] = true;
+                status["enabled"] = actual;
+                status["error"] = error == null ? "" : error;
+                PostToWebView(status);
             }
         }
 
@@ -503,11 +650,351 @@ namespace VbClock
                     return;
                 }
                 closingForUpdate = true;
+                allowClose = true;
                 Close();
             }
             catch
             {
             }
+        }
+
+        private void OnTrayOpenClick(object sender, EventArgs e)
+        {
+            ShowFromTray();
+        }
+
+        private void OnTrayCheckUpdatesClick(object sender, EventArgs e)
+        {
+            ShowFromTray();
+            if (updater != null)
+            {
+                updater.Check(false);
+            }
+            else
+            {
+                Dictionary<string, object> status = new Dictionary<string, object>();
+                status["type"] = "vbclock:update-status";
+                status["state"] = "unsupported";
+                status["message"] = "Update checks are disabled for this session.";
+                status["currentVersion"] = "";
+                status["latestVersion"] = null;
+                status["canInstall"] = false;
+                status["installLabel"] = "";
+                status["progress"] = null;
+                status["releaseUrl"] = "";
+                status["auto"] = false;
+                OnUpdateStatus(status);
+            }
+        }
+
+        private void OnTrayExitClick(object sender, EventArgs e)
+        {
+            ExitApplication();
+        }
+
+        private void ExitApplication()
+        {
+            allowClose = true;
+            if (trayIcon != null)
+            {
+                trayIcon.Visible = false;
+            }
+            Close();
+        }
+
+        private bool IsUiHidden()
+        {
+            return !Visible || WindowState == FormWindowState.Minimized || Opacity == 0;
+        }
+
+        private void HideToTray()
+        {
+            if (smokeTest || allowClose || closingForUpdate) return;
+            try
+            {
+                ShowInTaskbar = false;
+                Hide();
+                Opacity = 1;
+                if (trayIcon != null) trayIcon.Visible = true;
+                PostToWebView(new Dictionary<string, object>
+                {
+                    { "type", "vbclock:visibility" },
+                    { "hidden", true }
+                });
+                ScheduleSuspend();
+            }
+            catch
+            {
+            }
+        }
+
+        private void ShowFromTray()
+        {
+            if (IsDisposed) return;
+            try
+            {
+                if (InvokeRequired)
+                {
+                    BeginInvoke(new Action(ShowFromTray));
+                    return;
+                }
+                ResumeWebViewIfNeeded();
+                Opacity = 1;
+                ShowInTaskbar = true;
+                if (!Visible) Show();
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                // Re-apply DWM title bar theme/accent when restoring from tray.
+                ApplyTheme(currentTheme);
+                ApplyAccent(currentAccent);
+                Activate();
+                BringToFront();
+                PostToWebView(new Dictionary<string, object>
+                {
+                    { "type", "vbclock:visibility" },
+                    { "hidden", false }
+                });
+                PostToWebView(new Dictionary<string, object> { { "type", "vbclock:wake" } });
+            }
+            catch
+            {
+            }
+        }
+
+        private void PostToWebView(Dictionary<string, object> payload)
+        {
+            try
+            {
+                if (webView == null || webView.CoreWebView2 == null) return;
+                ResumeWebViewIfNeeded();
+                JavaScriptSerializer serializer = new JavaScriptSerializer();
+                webView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(payload));
+            }
+            catch
+            {
+            }
+        }
+
+        private void ResumeWebViewIfNeeded()
+        {
+            try
+            {
+                if (webView == null || webView.CoreWebView2 == null) return;
+                // TrySuspendAsync/Resume are available in the WebView2 SDK we ship.
+                // Use them only when the control is hidden to save memory/CPU.
+                if (webView.CoreWebView2.IsSuspended)
+                {
+                    webView.CoreWebView2.Resume();
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void ScheduleSuspend()
+        {
+            if (smokeTest || suspendTimer == null) return;
+            if (!IsUiHidden()) return;
+            suspendTimer.Stop();
+            suspendTimer.Start();
+        }
+
+        private async void OnSuspendTimerTick(object sender, EventArgs e)
+        {
+            suspendTimer.Stop();
+            if (smokeTest || allowClose || closingForUpdate) return;
+            if (!IsUiHidden()) return;
+            if (webView == null || webView.CoreWebView2 == null) return;
+            try
+            {
+                if (webView.CoreWebView2.IsSuspended) return;
+                await webView.CoreWebView2.TrySuspendAsync();
+            }
+            catch
+            {
+            }
+        }
+
+        private void OnWakeTimerTick(object sender, EventArgs e)
+        {
+            if (nextWakeAtUtcTicks <= 0)
+            {
+                wakeTimer.Stop();
+                return;
+            }
+            long now = DateTime.UtcNow.Ticks;
+            if (now + TimeSpan.FromSeconds(1).Ticks < nextWakeAtUtcTicks)
+            {
+                // Keep polling; also keep interval reasonable for sleep/resume drift.
+                return;
+            }
+            TriggerScheduledWake();
+        }
+
+        private void OnInstanceTimerTick(object sender, EventArgs e)
+        {
+            if (showEvent == null || allowClose || closingForUpdate) return;
+            try
+            {
+                if (showEvent.WaitOne(0))
+                {
+                    ShowFromTray();
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void TriggerScheduledWake()
+        {
+            wakeTimer.Stop();
+            nextWakeAtUtcTicks = 0;
+            ResumeWebViewIfNeeded();
+            PostToWebView(new Dictionary<string, object> { { "type", "vbclock:wake" } });
+        }
+
+        private void ScheduleNextWake(long nextAtUnixMs)
+        {
+            try
+            {
+                if (wakeTimer == null) return;
+                if (nextAtUnixMs <= 0)
+                {
+                    nextWakeAtUtcTicks = 0;
+                    wakeTimer.Stop();
+                    if (IsUiHidden()) ScheduleSuspend();
+                    return;
+                }
+                long nowUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                long delayMs = nextAtUnixMs - nowUnixMs;
+                if (delayMs <= 0)
+                {
+                    TriggerScheduledWake();
+                    return;
+                }
+                nextWakeAtUtcTicks = DateTime.UtcNow.Ticks + (delayMs * TimeSpan.TicksPerMillisecond);
+                wakeTimer.Stop();
+                // Poll periodically so sleep/hibernate/resume can't miss the due time.
+                wakeTimer.Interval = (int)Math.Max(1000, Math.Min(WakePollMs, delayMs));
+                wakeTimer.Start();
+
+                // If hidden and the next wake is far away, allow suspension to save memory.
+                if (IsUiHidden())
+                {
+                    if (delayMs > 60000)
+                    {
+                        ScheduleSuspend();
+                    }
+                    else
+                    {
+                        suspendTimer.Stop();
+                        ResumeWebViewIfNeeded();
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void HandleRingMessage(Dictionary<string, object> message)
+        {
+            object value;
+            string kind = message.TryGetValue("kind", out value) ? Convert.ToString(value) : "alarm";
+            string title = message.TryGetValue("title", out value) ? Convert.ToString(value) : (kind == "timer" ? "Timer complete" : "Alarm");
+            string sub = message.TryGetValue("sub", out value) ? Convert.ToString(value) : "";
+
+            ResumeWebViewIfNeeded();
+            ShowFromTray();
+            try
+            {
+                TopMost = true;
+                TopMost = false;
+                Activate();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                if (trayIcon != null && !smokeTest)
+                {
+                    trayIcon.Visible = true;
+                    trayIcon.BalloonTipTitle = title;
+                    trayIcon.BalloonTipText = string.IsNullOrEmpty(sub) ? AppTitle : sub;
+                    trayIcon.BalloonTipIcon = ToolTipIcon.Info;
+                    trayIcon.ShowBalloonTip(10000);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static string GetStartupCommand()
+        {
+            string exe = Application.ExecutablePath;
+            return "\"" + exe + "\" --background";
+        }
+
+        private static bool IsStartupEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
+                {
+                    if (key == null) return false;
+                    string value = key.GetValue(RunValueName) as string;
+                    return !string.IsNullOrEmpty(value);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string SetStartupEnabled(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
+                {
+                    if (key == null) return "Could not open the startup registry key.";
+                    if (enabled)
+                    {
+                        key.SetValue(RunValueName, GetStartupCommand());
+                    }
+                    else
+                    {
+                        try
+                        {
+                            key.DeleteValue(RunValueName, false);
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+                return "";
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        private void SendStartupStatus()
+        {
+            bool enabled = IsStartupEnabled();
+            Dictionary<string, object> status = new Dictionary<string, object>();
+            status["type"] = "vbclock:startup-status";
+            status["supported"] = true;
+            status["enabled"] = enabled;
+            status["error"] = "";
+            PostToWebView(status);
         }
 
         private void ApplyTheme(string theme)
@@ -677,9 +1164,26 @@ namespace VbClock
                     Environment.ExitCode = 1;
                 }
             }
+            else if (!allowClose)
+            {
+                if (runInBackground && !exitOnClose)
+                {
+                    e.Cancel = true;
+                    SaveWindowState();
+                    HideToTray();
+                    return;
+                }
+                SaveWindowState();
+            }
             else
             {
                 SaveWindowState();
+            }
+
+            if (trayIcon != null)
+            {
+                trayIcon.Visible = false;
+                trayIcon.Dispose();
             }
             base.OnFormClosing(e);
         }

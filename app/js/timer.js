@@ -44,6 +44,7 @@ function setTimerFromInputs() {
   timerSubCache = '';
   updateTimerButtons();
   updateTimerDisplay();
+  refreshAlarmSchedule();
 }
 
 function formatDuration(ms) {
@@ -122,6 +123,7 @@ function startTimer() {
   timerSubCache = '';
   updateTimerButtons();
   updateTimerDisplay();
+  refreshAlarmSchedule();
 }
 
 function pauseTimer() {
@@ -132,6 +134,7 @@ function pauseTimer() {
   timerSubCache = '';
   updateTimerButtons();
   updateTimerDisplay();
+  refreshAlarmSchedule();
 }
 
 function toggleTimer() {
@@ -154,6 +157,7 @@ function finishTimer() {
   timerTabCacheReset();
   updateTimerButtons();
   updateTimerDisplay();
+  refreshAlarmSchedule();
   enqueueRing({
     kind: 'timer',
     title: 'Timer complete',

@@ -10,7 +10,9 @@ const {
   BrowserWindow,
   dialog,
   Menu,
+  Tray,
   ipcMain,
+  nativeImage,
   protocol,
   screen,
   session,
@@ -37,9 +39,11 @@ const APP_USER_MODEL_ID = 'com.user82431.vbclock';
 const DEFAULT_WINDOW = { width: 1040, height: 760, minWidth: 760, minHeight: 560 };
 const LIGHT_BACKGROUND = '#f3f3f3';
 const DARK_BACKGROUND = '#1b1b1b';
+const WAKE_POLL_MS = 15000;
 
 const cliArgs = process.argv.slice(1);
 const smokeTest = cliArgs.includes('--smoke-test');
+const startInBackground = !smokeTest && cliArgs.some((a) => a === '--background' || a === '--autostart');
 
 function getArgValue(prefix) {
   const match = cliArgs.find((arg) => arg.startsWith(prefix));
@@ -75,11 +79,16 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow = null;
+let tray = null;
 let currentState = { theme: 'light', accent: '#0067c0' };
 let smokeFinished = false;
 let smokeTimer = null;
 let appRoot = null;
 let iconPath = null;
+let allowQuit = false;
+let runInBackground = true;
+let nextWakeAt = 0;
+let wakeTimer = null;
 
 const updatesDisabled = smokeTest || cliArgs.includes('--no-update');
 let updateBusy = false;
@@ -195,6 +204,7 @@ async function runSmokeTest() {
         var bridge = window.vbClock;
         var bridgeOk = false;
         var updaterBridge = false;
+        var desktopBridge = false;
         try {
           if (bridge && typeof bridge.setState === 'function') {
             bridge.setState({ theme: 'dark', accent: '#2563eb' });
@@ -205,7 +215,11 @@ async function runSmokeTest() {
             typeof bridge.updater.check === 'function' &&
             typeof bridge.updater.install === 'function' &&
             typeof bridge.updater.onStatus === 'function');
-        } catch (err) { bridgeOk = false; updaterBridge = false; }
+          desktopBridge = !!(bridge && bridge.desktop &&
+            typeof bridge.desktop.ring === 'function' &&
+            typeof bridge.desktop.schedule === 'function' &&
+            typeof bridge.desktop.onWake === 'function');
+        } catch (err) { bridgeOk = false; updaterBridge = false; desktopBridge = false; }
         return {
           title: document.title,
           pageTitle: (document.querySelector('#pageTitle') || {}).textContent || '',
@@ -216,6 +230,7 @@ async function runSmokeTest() {
           storage: storeOk,
           bridge: bridgeOk,
           updaterBridge: updaterBridge,
+          desktopBridge: desktopBridge,
           origin: window.location.origin,
           protocol: window.location.protocol,
           nodeExposed: typeof window.require !== 'undefined' || typeof window.process !== 'undefined'
@@ -234,6 +249,7 @@ async function runSmokeTest() {
       result.storage === true &&
       result.bridge === true &&
       result.updaterBridge === true &&
+      result.desktopBridge === true &&
       result.origin === 'app://vbclock' &&
       result.protocol === 'app:' &&
       result.nodeExposed === false;
@@ -417,6 +433,198 @@ async function installUpdate() {
   }
 }
 
+/* ---------- startup (Linux autostart .desktop) ---------- */
+
+function getAutostartDir() {
+  return path.join(app.getPath('home'), '.config', 'autostart');
+}
+
+function getAutostartFile() {
+  return path.join(getAutostartDir(), 'vbclock.desktop');
+}
+
+function getStartupCommand() {
+  if (app.isPackaged) {
+    return { exec: process.execPath, args: ['--background'] };
+  }
+  // Dev mode: not reliable for autostart, but keep a best-effort command.
+  return { exec: process.execPath, args: [path.join(__dirname, 'main.js'), '--background'] };
+}
+
+function isStartupEnabled() {
+  try {
+    const file = getAutostartFile();
+    if (!fs.existsSync(file)) return false;
+    const content = fs.readFileSync(file, 'utf8');
+    return /X-vbClock-Autostart=true/i.test(content);
+  } catch {
+    return false;
+  }
+}
+
+function setStartupEnabled(enabled) {
+  try {
+    const dir = getAutostartDir();
+    const file = getAutostartFile();
+    if (!enabled) {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      return '';
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    const cmd = getStartupCommand();
+    const execLine = [cmd.exec, ...cmd.args]
+      .map((part) => `"${String(part).replace(/"/g, '\\"')}"`)
+      .join(' ');
+    const desktop = [
+      '[Desktop Entry]',
+      'Type=Application',
+      'Version=1.0',
+      `Name=${APP_NAME}`,
+      `Comment=${APP_NAME} clock, alarms and timer`,
+      `Exec=${execLine}`,
+      `Icon=vbclock`,
+      'Terminal=false',
+      'Categories=Utility;Clock;',
+      'X-GNOME-Autostart-enabled=true',
+      'X-vbClock-Autostart=true',
+      '',
+    ].join('\n');
+    fs.writeFileSync(file, desktop, 'utf8');
+    return '';
+  } catch (error) {
+    return error && error.message ? error.message : String(error);
+  }
+}
+
+function getStartupStatus() {
+  return { supported: true, enabled: isStartupEnabled(), error: '' };
+}
+
+function sendWake() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  mainWindow.webContents.send('vbclock:wake');
+}
+
+/* ---------- schedule / tray / ring ---------- */
+
+function clearWakeTimer() {
+  if (wakeTimer) {
+    clearTimeout(wakeTimer);
+    wakeTimer = null;
+  }
+}
+
+function scheduleNextWake(nextAtMs) {
+  clearWakeTimer();
+  nextWakeAt = Number(nextAtMs) || 0;
+  if (!nextWakeAt) return;
+  const delay = nextWakeAt - Date.now();
+  if (delay <= 0) {
+    triggerScheduledWake();
+    return;
+  }
+  // Polling avoids long-sleep drift. Keep a max wait of 15s.
+  const wait = Math.max(1000, Math.min(WAKE_POLL_MS, delay));
+  wakeTimer = setTimeout(() => {
+    wakeTimer = null;
+    if (!nextWakeAt) return;
+    if (Date.now() >= nextWakeAt - 250) {
+      triggerScheduledWake();
+    } else {
+      scheduleNextWake(nextWakeAt);
+    }
+  }, wait);
+}
+
+function triggerScheduledWake() {
+  const due = nextWakeAt;
+  nextWakeAt = 0;
+  clearWakeTimer();
+  // If app was hidden in tray, show it when something is due so the ring is visible.
+  showMainWindow(true);
+  sendWake();
+  // If renderer doesn't reschedule (e.g. suspended), keep a tiny nudge.
+  if (due) {
+    setTimeout(() => {
+      if (!nextWakeAt) sendWake();
+    }, 1500);
+  }
+}
+
+function showMainWindow(fromWake) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (fromWake) {
+    try {
+      mainWindow.setAlwaysOnTop(true);
+      mainWindow.setAlwaysOnTop(false);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function hideMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.hide();
+}
+
+function toggleMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isVisible()) hideMainWindow();
+  else showMainWindow(false);
+}
+
+function destroyTray() {
+  if (tray) {
+    try { tray.destroy(); } catch { /* ignore */ }
+    tray = null;
+  }
+}
+
+function createTray() {
+  if (smokeTest || tray) return;
+  try {
+    const image = iconPath && fs.existsSync(iconPath)
+      ? nativeImage.createFromPath(iconPath)
+      : nativeImage.createEmpty();
+    tray = new Tray(image);
+    tray.setToolTip(APP_NAME);
+    const menu = Menu.buildFromTemplate([
+      { label: 'Open vbClock', click: () => showMainWindow(false) },
+      { label: 'Check for updates', click: () => { showMainWindow(false); checkForUpdates(false).catch(() => {}); } },
+      { type: 'separator' },
+      { label: 'Exit', click: () => { allowQuit = true; app.quit(); } },
+    ]);
+    tray.setContextMenu(menu);
+    tray.on('click', () => toggleMainWindow());
+    tray.on('double-click', () => showMainWindow(false));
+  } catch {
+    tray = null;
+  }
+}
+
+function handleRing(payload) {
+  if (!payload || typeof payload !== 'object') return { ok: false };
+  showMainWindow(true);
+  // Linux may not support tray balloons; showing/focusing the window is the
+  // reliable cross-desktop signal. Tray tooltip gives a small hint too.
+  if (tray) {
+    const title = String(payload.title || APP_NAME).slice(0, 80);
+    try { tray.setToolTip(`${APP_NAME} — ${title}`); } catch { /* ignore */ }
+  }
+  return { ok: true };
+}
+
+function handleRingDismissed() {
+  if (tray) {
+    try { tray.setToolTip(APP_NAME); } catch { /* ignore */ }
+  }
+  return { ok: true };
+}
+
 function registerIpc() {
   ipcMain.on('vbclock:state', (event, payload) => {
     if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return;
@@ -452,6 +660,43 @@ function registerIpc() {
       return { ...getUpdateStatus(), state: 'error', message: 'Update request rejected.', canInstall: false, installLabel: '' };
     }
     return installUpdate();
+  });
+
+  ipcMain.handle('vbclock:startup:get', (event) => {
+    if (!isTrustedSender(event)) return { supported: false, enabled: false, error: 'Request rejected.' };
+    return getStartupStatus();
+  });
+
+  ipcMain.handle('vbclock:startup:set', (event, payload) => {
+    if (!isTrustedSender(event)) return { supported: false, enabled: false, error: 'Request rejected.' };
+    const enabled = Boolean(payload && payload.enabled === true);
+    const error = setStartupEnabled(enabled);
+    const status = getStartupStatus();
+    if (error) status.error = error;
+    return status;
+  });
+
+  ipcMain.handle('vbclock:schedule', (event, payload) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    const nextAt = payload && Number.isFinite(Number(payload.nextAt)) ? Number(payload.nextAt) : 0;
+    scheduleNextWake(nextAt);
+    return { ok: true };
+  });
+
+  ipcMain.handle('vbclock:ring', (event, payload) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    return handleRing(payload);
+  });
+
+  ipcMain.handle('vbclock:ring-dismissed', (event) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    return handleRingDismissed();
+  });
+
+  ipcMain.handle('vbclock:background:set', (event, payload) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    runInBackground = !(payload && payload.enabled === false);
+    return { ok: true, enabled: runInBackground };
   });
 }
 
@@ -498,10 +743,22 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.show();
+    if (!startInBackground) {
+      mainWindow.show();
+    } else {
+      // Keep hidden in tray, but keep the window alive for scheduled wakeups.
+      mainWindow.hide();
+    }
   });
 
-  mainWindow.on('close', saveWindowState);
+  mainWindow.on('close', (event) => {
+    saveWindowState();
+    if (!allowQuit && !smokeTest && runInBackground) {
+      event.preventDefault();
+      hideMainWindow();
+    }
+  });
+
   mainWindow.on('closed', () => {
     if (smokeTest && !smokeFinished) finishSmoke(false, 'The window closed before the smoke test finished.');
     mainWindow = null;
@@ -537,9 +794,7 @@ if (!hasSingleInstanceLock) {
 } else {
   app.on('second-instance', () => {
     if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
+    showMainWindow(false);
   });
 
   app.on('web-contents-created', (_event, contents) => {
@@ -552,6 +807,7 @@ if (!hasSingleInstanceLock) {
     Menu.setApplicationMenu(null);
     registerAppProtocol();
     registerIpc();
+    createTray();
 
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
@@ -571,7 +827,17 @@ if (!hasSingleInstanceLock) {
     else showStartupError(`vbClock failed to start: ${error && error.message ? error.message : error}`);
   });
 
+  app.on('before-quit', () => {
+    allowQuit = true;
+    saveWindowState();
+    clearWakeTimer();
+    destroyTray();
+  });
+
   app.on('window-all-closed', () => {
-    app.quit();
+    if (allowQuit || smokeTest) {
+      app.quit();
+    }
+    // Otherwise keep running in tray.
   });
 }

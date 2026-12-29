@@ -149,6 +149,7 @@ function Assert-InstalledPayload([string]$InstallDir) {
         'app\styles.css',
         'app\js\main.js',
         'app\js\updater.js',
+        'app\js\desktop.js',
         'app\fonts\Lexend-400.ttf',
         'LICENSE',
         'README.md',
@@ -224,7 +225,7 @@ function Invoke-NormalLaunchTest([string]$InstallDir, [string]$TestRoot) {
     Remove-Item -LiteralPath $normalData -Recurse -Force -ErrorAction SilentlyContinue
 
     Write-Host 'Launching installed vbClock.exe normally ...'
-    $process = Start-Process -FilePath $exe -ArgumentList @('--no-update', "--user-data-dir=$normalData") -PassThru
+    $process = Start-Process -FilePath $exe -ArgumentList @('--no-update', '--exit-on-close', "--user-data-dir=$normalData") -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(25)
         $windowSeen = $false

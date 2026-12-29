@@ -24,6 +24,41 @@ const updater = Object.freeze({
   },
 });
 
+const desktop = Object.freeze({
+  ring(payload) {
+    const safe = payload && typeof payload === 'object' ? {
+      kind: payload.kind === 'timer' ? 'timer' : 'alarm',
+      title: String(payload.title || '').slice(0, 120),
+      sub: String(payload.sub || '').slice(0, 200),
+    } : {};
+    return ipcRenderer.invoke('vbclock:ring', safe);
+  },
+  ringDismissed() {
+    return ipcRenderer.invoke('vbclock:ring-dismissed');
+  },
+  schedule(nextAt) {
+    const value = Number(nextAt);
+    return ipcRenderer.invoke('vbclock:schedule', { nextAt: Number.isFinite(value) ? value : 0 });
+  },
+  onWake(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = () => callback();
+    ipcRenderer.on('vbclock:wake', listener);
+    return () => ipcRenderer.removeListener('vbclock:wake', listener);
+  },
+  setRunInBackground(enabled) {
+    return ipcRenderer.invoke('vbclock:background:set', { enabled: enabled !== false });
+  },
+  startup: Object.freeze({
+    get() {
+      return ipcRenderer.invoke('vbclock:startup:get');
+    },
+    set(enabled) {
+      return ipcRenderer.invoke('vbclock:startup:set', { enabled: Boolean(enabled) });
+    },
+  }),
+});
+
 contextBridge.exposeInMainWorld('vbClock', Object.freeze({
   setState(state) {
     if (!state || typeof state !== 'object') return;
@@ -34,4 +69,5 @@ contextBridge.exposeInMainWorld('vbClock', Object.freeze({
     ipcRenderer.send('vbclock:state', { theme, accent });
   },
   updater,
+  desktop,
 }));

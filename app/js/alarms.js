@@ -57,6 +57,32 @@ function saveAlarms() {
   saveJSON(KEY_ALARMS, alarms);
 }
 
+function sanitizeSnoozes(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((s) => s && Number.isFinite(Number(s.dueAt)))
+    .map((s) => ({
+      id: String(s.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+      kind: s.kind === 'timer' ? 'timer' : 'alarm',
+      title: String(s.title || 'Alarm').slice(0, 80),
+      sub: String(s.sub || '').slice(0, 120),
+      sound: SOUND_NAMES.some(([id]) => id === s.sound) ? s.sound : 'default',
+      dueAt: Number(s.dueAt),
+    }));
+}
+
+let snoozes = sanitizeSnoozes(loadJSON(KEY_SNOOZES, []));
+
+function saveSnoozes() {
+  saveJSON(KEY_SNOOZES, snoozes);
+}
+
+function refreshAlarmSchedule() {
+  if (typeof syncDesktopSchedule === 'function') syncDesktopSchedule();
+}
+
+let alarmFormController = null;
+
 function repeatSummary(alarm) {
   const days = alarm.days || [];
   if (!days.length) {
@@ -73,9 +99,41 @@ function repeatSummary(alarm) {
   return sorted.map((d) => WEEKDAYS_SHORT[d]).join(', ');
 }
 
+function formatTimeUntil(ms) {
+  const total = Math.max(0, Math.round(ms / 60000));
+  if (total <= 0) return 'less than 1 min';
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  const minutes = total % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days} day${days === 1 ? '' : 's'}`);
+  if (hours > 0) parts.push(`${hours} hr`);
+  if (minutes > 0 && days === 0) parts.push(`${minutes} min`);
+  return parts.join(' ') || 'less than 1 min';
+}
+
+function nextAlarmRingAt(alarm, now) {
+  if (typeof nextAlarmOccurrence === 'function') return nextAlarmOccurrence(alarm, now);
+  return 0;
+}
+
 function updateAlarmDot() {
   const dot = $('#alarmDot');
   if (dot) dot.hidden = !alarms.some((a) => a.enabled);
+}
+
+function updateAlarmCountdowns() {
+  const now = Date.now();
+  $$('#alarmList [data-alarm-next]').forEach((el) => {
+    const alarm = alarms.find((a) => a.id === el.dataset.alarmNext);
+    if (!alarm) {
+      el.textContent = '';
+      return;
+    }
+    const nextAt = alarm.enabled ? nextAlarmRingAt(alarm, now) : 0;
+    const text = nextAt ? `Rings in ${formatTimeUntil(nextAt - now)}` : (alarm.enabled ? '' : 'Off');
+    if (el.textContent !== text) el.textContent = text;
+  });
 }
 
 function renderAlarms() {
@@ -98,7 +156,8 @@ function renderAlarms() {
   alarms.sort((a, b) => a.time.localeCompare(b.time));
 
   alarms.forEach((alarm) => {
-    const item = h('div', `alarm-item${alarm.enabled ? '' : ' is-off'}`);
+    const isEditing = Boolean(alarmFormController && alarmFormController.editingId === alarm.id);
+    const item = h('div', `alarm-item${alarm.enabled ? '' : ' is-off'}${isEditing ? ' is-editing' : ''}`);
 
     const main = h('div', 'alarm-main');
     const time = h('div', 'alarm-time');
@@ -115,8 +174,21 @@ function renderAlarms() {
     const meta = h('div', 'alarm-meta');
     meta.append(h('span', 'alarm-label', alarm.label || 'Alarm'));
     meta.append(h('span', 'alarm-repeat', repeatSummary(alarm)));
+    const nextAt = alarm.enabled ? nextAlarmRingAt(alarm, Date.now()) : 0;
+    const next = h('span', 'alarm-next');
+    next.dataset.alarmNext = alarm.id;
+    next.textContent = nextAt ? `Rings in ${formatTimeUntil(nextAt - Date.now())}` : (alarm.enabled ? '' : 'Off');
+    meta.append(next);
     main.append(meta);
     item.append(main);
+
+    const edit = h('button', 'icon-btn');
+    edit.type = 'button';
+    edit.dataset.alarmEdit = alarm.id;
+    edit.title = 'Edit alarm';
+    edit.setAttribute('aria-label', `Edit ${formatted} alarm`);
+    edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+    item.append(edit);
 
     const toggle = h('label', 'switch small');
     const input = h('input');
@@ -147,6 +219,13 @@ function initAlarmForm() {
   const picker = $('#dayPicker');
   const dateInput = $('#alarmDate');
   const modeGroup = $('#repeatMode');
+  const form = $('#alarmForm');
+  const titleEl = $('#alarmFormTitle');
+  const submitLabel = $('#alarmSubmitLabel');
+  const submitIcon = $('#alarmSubmitIcon');
+  const cancelBtn = $('#alarmCancel');
+  const enabledRow = $('#alarmEnabledRow');
+  const enabledInput = $('#alarmEnabled');
   let repeatMode = 'once';
 
   function updateRepeatHint() {
@@ -181,6 +260,80 @@ function initAlarmForm() {
     updateRepeatHint();
   }
 
+  function setDays(days) {
+    const selected = new Set((days || []).map(Number));
+    $$('#dayPicker button[data-day]').forEach((button) => {
+      const on = selected.has(Number(button.dataset.day));
+      button.setAttribute('aria-pressed', String(on));
+      button.classList.toggle('is-on', on);
+    });
+    updateRepeatHint();
+  }
+
+  function resetForm() {
+    if (alarmFormController) alarmFormController.editingId = null;
+    if (form) form.reset();
+    if (dateInput) dateInput.value = alarmDateKey(getLiveParts(Date.now()));
+    updateDateBounds();
+    setDays([]);
+    setRepeatMode('once');
+    if (enabledInput) enabledInput.checked = true;
+    if (titleEl) titleEl.textContent = 'New alarm';
+    if (submitLabel) submitLabel.textContent = 'Add alarm';
+    if (submitIcon) submitIcon.style.display = '';
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (enabledRow) enabledRow.hidden = true;
+    renderAlarms();
+  }
+
+  function startEdit(id) {
+    const alarm = alarms.find((a) => a.id === id);
+    if (!alarm) return;
+    if (alarmFormController) alarmFormController.editingId = alarm.id;
+
+    const timeInput = $('#alarmTime');
+    if (timeInput) timeInput.value = alarm.time;
+    const labelInput = $('#alarmLabel');
+    if (labelInput) labelInput.value = alarm.label || '';
+    const soundInput = $('#alarmSound');
+    if (soundInput) soundInput.value = alarm.sound || 'default';
+
+    const weekly = Array.isArray(alarm.days) && alarm.days.length > 0;
+    setRepeatMode(weekly ? 'weekly' : 'once');
+    if (weekly) {
+      setDays(alarm.days);
+    } else {
+      setDays([]);
+      if (dateInput) {
+        const today = alarmDateKey(getLiveParts(Date.now()));
+        dateInput.min = today;
+        dateInput.value = alarm.date || today;
+      }
+    }
+
+    if (enabledInput) enabledInput.checked = alarm.enabled !== false;
+    if (titleEl) titleEl.textContent = 'Edit alarm';
+    if (submitLabel) submitLabel.textContent = 'Save changes';
+    if (submitIcon) submitIcon.style.display = 'none';
+    if (cancelBtn) cancelBtn.hidden = false;
+    if (enabledRow) enabledRow.hidden = false;
+
+    renderAlarms();
+    if (form && typeof form.scrollIntoView === 'function') {
+      form.scrollIntoView({ behavior: settings.reducedMotion ? 'auto' : 'smooth', block: 'nearest' });
+    }
+    if (timeInput && typeof timeInput.focus === 'function') {
+      timeInput.focus({ preventScroll: true });
+    }
+  }
+
+  alarmFormController = {
+    editingId: null,
+    startEdit,
+    cancelEdit: resetForm,
+    resetForm,
+  };
+
   if (modeGroup) {
     modeGroup.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-repeat-mode]');
@@ -204,10 +357,13 @@ function initAlarmForm() {
     });
   }
 
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => resetForm());
+  }
+
   updateDateBounds();
   setRepeatMode('once');
 
-  const form = $('#alarmForm');
   if (!form) return;
 
   form.addEventListener('submit', (event) => {
@@ -219,6 +375,8 @@ function initAlarmForm() {
     }
     const label = $('#alarmLabel').value.trim();
     const sound = $('#alarmSound').value;
+    const editingId = alarmFormController ? alarmFormController.editingId : null;
+    const existing = editingId ? alarms.find((a) => a.id === editingId) : null;
     let days = [];
     let date = '';
 
@@ -243,23 +401,34 @@ function initAlarmForm() {
       }
     }
 
-    alarms.push({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      time,
-      label,
-      days,
-      date,
-      enabled: true,
-      sound,
-    });
-    saveAlarms();
-    renderAlarms();
+    const enabled = enabledInput ? enabledInput.checked : true;
+    if (existing) {
+      existing.time = time;
+      existing.label = label;
+      existing.days = days;
+      existing.date = date;
+      existing.sound = sound;
+      existing.enabled = enabled;
+    } else {
+      alarms.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        time,
+        label,
+        days,
+        date,
+        enabled,
+        sound,
+      });
+    }
 
-    $('#alarmLabel').value = '';
-    $('#alarmLabel').blur();
-    toast(date
-      ? `Alarm set for ${formatAlarmTime(time)} on ${formatAlarmDate(date)}.`
-      : `Alarm set for ${formatAlarmTime(time)}.`);
+    saveAlarms();
+    resetForm();
+    refreshAlarmSchedule();
+    toast(existing
+      ? `Alarm updated for ${formatAlarmTime(time)}.`
+      : date
+        ? `Alarm set for ${formatAlarmTime(time)} on ${formatAlarmDate(date)}.`
+        : `Alarm set for ${formatAlarmTime(time)}.`);
   });
 }
 
@@ -279,16 +448,31 @@ function initAlarmList() {
     }
     alarm.enabled = toggle.checked;
     saveAlarms();
+    if (alarmFormController && alarmFormController.editingId === alarm.id) {
+      const enabledInput = $('#alarmEnabled');
+      if (enabledInput) enabledInput.checked = alarm.enabled;
+    }
     renderAlarms();
+    refreshAlarmSchedule();
   });
 
   list.addEventListener('click', (event) => {
+    const edit = event.target.closest('button[data-alarm-edit]');
+    if (edit) {
+      if (alarmFormController) alarmFormController.startEdit(edit.dataset.alarmEdit);
+      return;
+    }
+
     const del = event.target.closest('button[data-alarm-del]');
     if (!del) return;
     const alarm = alarms.find((a) => a.id === del.dataset.alarmDel);
     alarms = alarms.filter((a) => a.id !== del.dataset.alarmDel);
+    if (alarmFormController && alarmFormController.editingId === del.dataset.alarmDel) {
+      alarmFormController.resetForm();
+    }
     saveAlarms();
     renderAlarms();
+    refreshAlarmSchedule();
     toast(alarm ? `Deleted the ${formatAlarmTime(alarm.time)} alarm.` : 'Alarm deleted.');
   });
 }
@@ -296,21 +480,56 @@ function initAlarmList() {
 /* ---------- firing ---------- */
 
 let lastAlarmMinute = '';
+let lastAlarmCheck = null;
+const ALARM_CATCHUP_MINUTES = 15;
+
+function partsMinuteOrdinal(parts) {
+  return Math.floor(Date.UTC(parts.year, parts.month - 1, parts.day, parts.h, parts.m) / 60000);
+}
+
+function scheduledAlarmMoment(alarm, parts) {
+  const [hour, minute] = String(alarm.time).split(':').map(Number);
+  const current = Date.UTC(parts.year, parts.month - 1, parts.day, parts.h, parts.m);
+  let when = Date.UTC(parts.year, parts.month - 1, parts.day, hour, minute);
+  if (when > current) when -= 86400000;
+  const date = new Date(when);
+  return {
+    ordinal: Math.floor(when / 60000),
+    dateKey: `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`,
+    weekday: date.getUTCDay(),
+  };
+}
 
 function checkAlarms(parts) {
   const minuteKey = `${parts.year}-${parts.month}-${parts.day} ${pad(parts.h)}:${pad(parts.m)}`;
   if (minuteKey === lastAlarmMinute) return;
+  const currentOrdinal = partsMinuteOrdinal(parts);
+  const previous = lastAlarmCheck;
   lastAlarmMinute = minuteKey;
+  lastAlarmCheck = { key: minuteKey, ordinal: currentOrdinal };
 
   const hhmm = `${pad(parts.h)}:${pad(parts.m)}`;
   const today = alarmDateKey(parts);
   let changed = false;
 
+  // An alarm is due when its minute is now, or when its minute fell inside a
+  // short window since the previous check (for example after sleep/resume or
+  // while the renderer was throttled in the background).
+  function isDue(alarm) {
+    if (alarm.time === hhmm) return true;
+    if (!previous) return false;
+    const gap = currentOrdinal - previous.ordinal;
+    if (gap <= 0 || gap > ALARM_CATCHUP_MINUTES) return false;
+    const moment = scheduledAlarmMoment(alarm, parts);
+    return moment.ordinal > previous.ordinal && moment.ordinal <= currentOrdinal;
+  }
+
   alarms.forEach((alarm) => {
     if (!alarm.enabled) return;
 
     if (alarm.date) {
-      if (alarm.date === today && alarm.time === hhmm) {
+      const due = isDue(alarm);
+      if (due && alarm.date === scheduledAlarmMoment(alarm, parts).dateKey) {
         alarm.enabled = false;
         changed = true;
         enqueueRing({
@@ -328,10 +547,10 @@ function checkAlarms(parts) {
       return;
     }
 
-    if (alarm.time !== hhmm) return;
-    if (alarm.days.length && !alarm.days.includes(parts.weekday)) return;
-
-    if (!alarm.days.length) {
+    if (!isDue(alarm)) return;
+    if (alarm.days.length) {
+      if (!alarm.days.includes(scheduledAlarmMoment(alarm, parts).weekday)) return;
+    } else {
       alarm.enabled = false;
       changed = true;
     }
@@ -348,6 +567,23 @@ function checkAlarms(parts) {
     saveAlarms();
     renderAlarms();
   }
+}
+
+function checkSnoozes(now) {
+  if (!snoozes.length) return;
+  const due = snoozes.filter((snooze) => snooze.dueAt <= now);
+  if (!due.length) return;
+  snoozes = snoozes.filter((snooze) => snooze.dueAt > now);
+  saveSnoozes();
+  due.sort((a, b) => a.dueAt - b.dueAt).forEach((snooze) => {
+    enqueueRing({
+      kind: snooze.kind === 'timer' ? 'timer' : 'alarm',
+      title: snooze.title || 'Alarm',
+      sub: snooze.sub ? `${snooze.sub} · snoozed` : 'Snoozed',
+      sound: snooze.sound || 'default',
+    });
+  });
+  refreshAlarmSchedule();
 }
 
 /* ---------- ring overlay ---------- */
@@ -382,6 +618,7 @@ function showNextRing() {
 
   ringStopSound = playSound(ring.sound || settings.alarmSound, settings.volume / 100, true);
   startTitleFlash(ring.kind === 'timer' ? 'Timer done' : 'Alarm');
+  if (typeof notifyDesktopRing === 'function') notifyDesktopRing(ring);
 }
 
 function dismissRing() {
@@ -393,6 +630,8 @@ function dismissRing() {
   document.title = APP_NAME;
   stopTitleFlash();
   activeRing = null;
+  if (typeof notifyDesktopRingDismissed === 'function') notifyDesktopRingDismissed();
+  refreshAlarmSchedule();
   if (ringQueue.length) setTimeout(showNextRing, 260);
 }
 
@@ -402,12 +641,16 @@ function snoozeRing() {
   const minutes = settings.snooze;
   dismissRing();
   if (minutes > 0) {
-    setTimeout(() => {
-      enqueueRing({
-        ...ring,
-        sub: ring.sub ? `${ring.sub} · snoozed` : 'Snoozed',
-      });
-    }, minutes * 60000);
+    snoozes.push({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      kind: 'alarm',
+      title: ring.title || 'Alarm',
+      sub: ring.sub || '',
+      sound: ring.sound || 'default',
+      dueAt: Date.now() + minutes * 60000,
+    });
+    saveSnoozes();
+    refreshAlarmSchedule();
     toast(`Snoozed for ${minutes} min.`);
   }
 }

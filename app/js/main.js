@@ -27,14 +27,41 @@ function heartbeat() {
   const parts = getLiveParts(now);
 
   updateZoneChip();
+  checkSnoozes(now);
   checkAlarms(parts);
+  if (typeof updateAlarmCountdowns === 'function') updateAlarmCountdowns();
 
-  if (settings.tickSound) playTick();
+  if (settings.tickSound && !document.hidden && !isDesktopHidden()) playTick();
 
   if (timer.running && now >= timer.endAt) finishTimer();
 }
 
+let heartbeatTimer = 0;
+
+function scheduleHeartbeat() {
+  if (heartbeatTimer) clearTimeout(heartbeatTimer);
+  const hidden = document.hidden || isDesktopHidden();
+  const delay = hidden ? 15000 : 1000;
+  heartbeatTimer = setTimeout(() => {
+    heartbeatTimer = 0;
+    heartbeat();
+    scheduleHeartbeat();
+  }, delay);
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    stopClockLoop();
+  } else {
+    startClockLoop();
+    heartbeat();
+  }
+  scheduleHeartbeat();
+  refreshAlarmSchedule();
+}
+
 function init() {
+  initDesktopBridge();
   initAlarmForm();
   initAlarmList();
   initRingControls();
@@ -55,9 +82,11 @@ function init() {
 
   setView(loadJSON(KEY_VIEW, 'clock'));
 
-  requestAnimationFrame(clockFrame);
-  setInterval(heartbeat, 1000);
+  startClockLoop();
   heartbeat();
+  scheduleHeartbeat();
+  refreshAlarmSchedule();
+  document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
 document.addEventListener('DOMContentLoaded', init);

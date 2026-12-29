@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'app/js/alarms.js'), 'utf8');
 
-function createHarness(initialAlarms = []) {
+function createHarness(initialAlarms = [], initialSnoozes = []) {
   const rings = [];
   const saved = [];
   let currentParts = { year: 2026, month: 12, day: 26, h: 12, m: 0, s: 0, weekday: 6 };
@@ -39,9 +39,14 @@ function createHarness(initialAlarms = []) {
     ],
     pad: (n) => String(n).padStart(2, '0'),
     KEY_ALARMS: 'vbclock.alarms.v1',
-    loadJSON: () => initialAlarms,
+    KEY_SNOOZES: 'vbclock.snoozes.v1',
+    loadJSON: (key, fallback) => {
+      if (key === 'vbclock.alarms.v1') return initialAlarms;
+      if (key === 'vbclock.snoozes.v1') return initialSnoozes;
+      return fallback;
+    },
     saveJSON: (key, value) => {
-      saved.push(JSON.parse(JSON.stringify(value)));
+      saved.push({ key, value: JSON.parse(JSON.stringify(value)) });
     },
     $: () => null,
     $$: () => [],
@@ -199,6 +204,153 @@ function createHarness(initialAlarms = []) {
   assert.equal(h.run('isDatedAlarmExpired({ date: "2026-12-28", time: "17:01" }, { year: 2026, month: 12, day: 28, h: 17, m: 0 })'), false);
   assert.equal(h.run('isDatedAlarmExpired({ date: "2026-12-29", time: "17:00" }, { year: 2026, month: 12, day: 28, h: 17, m: 0 })'), false);
   assert.equal(h.run('isDatedAlarmExpired({ time: "17:00" }, { year: 2026, month: 12, day: 28, h: 17, m: 0 })'), false);
+}
+
+/* Catch-up: an alarm that fell due since the previous check still rings */
+{
+  const h = createHarness([
+    { id: 'weekly', time: '17:00', label: 'Weekly', days: [1], enabled: true, sound: 'bell' },
+  ]);
+  h.setParts({ year: 2026, month: 12, day: 28, weekday: 1, h: 16, m: 58 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 0);
+
+  h.setParts({ h: 17, m: 3 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 1);
+  assert.equal(h.rings[0].title, 'Weekly');
+
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 1);
+}
+
+{
+  const h = createHarness([
+    { id: 'dated', time: '17:00', label: 'Dated', days: [], date: '2026-12-28', enabled: true, sound: 'chime' },
+  ]);
+  h.setParts({ year: 2026, month: 12, day: 28, weekday: 1, h: 16, m: 58 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 0);
+
+  h.setParts({ h: 17, m: 5 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 1);
+  assert.equal(JSON.parse(h.run('JSON.stringify(alarms)'))[0].enabled, false);
+}
+
+{
+  const h = createHarness([
+    { id: 'weekly', time: '17:00', label: 'Weekly', days: [1], enabled: true, sound: 'bell' },
+  ]);
+  h.setParts({ year: 2026, month: 12, day: 28, weekday: 1, h: 16, m: 0 });
+  h.run('checkAlarms(getLiveParts())');
+  h.setParts({ h: 17, m: 30 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 0);
+  assert.equal(JSON.parse(h.run('JSON.stringify(alarms)'))[0].enabled, true);
+
+  h.setParts({ year: 2027, month: 1, day: 4, weekday: 1, h: 17, m: 0 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 1);
+}
+
+{
+  const h = createHarness([
+    { id: 'dated', time: '23:59', label: 'Late', days: [], date: '2026-12-27', enabled: true, sound: 'chime' },
+    { id: 'weekly', time: '23:59', label: 'Sunday late', days: [0], enabled: true, sound: 'bell' },
+  ]);
+  h.setParts({ year: 2026, month: 12, day: 27, weekday: 0, h: 23, m: 58 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 0);
+
+  h.setParts({ year: 2026, month: 12, day: 28, weekday: 1, h: 0, m: 5 });
+  h.run('checkAlarms(getLiveParts())');
+  assert.equal(h.rings.length, 2);
+  assert.deepEqual(h.rings.map((ring) => ring.title).sort(), ['Late', 'Sunday late']);
+  const alarms = JSON.parse(h.run('JSON.stringify(alarms)'));
+  assert.equal(alarms.find((alarm) => alarm.id === 'dated').enabled, false);
+  assert.equal(alarms.find((alarm) => alarm.id === 'weekly').enabled, true);
+}
+
+/* Snoozes are persisted and ring once when due */
+{
+  const h = createHarness([], [
+    { id: 's1', kind: 'alarm', title: 'Wake up', sub: '07:00 · Once', sound: 'bell', dueAt: 1000 },
+    { id: 'bad', kind: 'alarm', title: 'Bad', sound: 'nope', dueAt: 'later' },
+  ]);
+  assert.equal(JSON.parse(h.run('JSON.stringify(snoozes)')).length, 1);
+  h.run('checkSnoozes(999)');
+  assert.equal(h.rings.length, 0);
+  h.run('checkSnoozes(1000)');
+  assert.equal(h.rings.length, 1);
+  assert.equal(h.rings[0].title, 'Wake up');
+  assert.equal(h.rings[0].sub, '07:00 · Once · snoozed');
+  assert.equal(h.rings[0].sound, 'bell');
+  assert.equal(JSON.parse(h.run('JSON.stringify(snoozes)')).length, 0);
+  assert.ok(h.saved.some((entry) => entry.key === 'vbclock.snoozes.v1' && entry.value.length === 0));
+  h.run('checkSnoozes(2000)');
+  assert.equal(h.rings.length, 1);
+}
+
+/* Next wake-up scheduling for the native shells */
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+  const context = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    document: {
+      hidden: false,
+      documentElement: { dataset: {}, style: { setProperty: () => {} }, classList: { toggle: () => {} } },
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    window: {},
+  };
+  vm.createContext(context);
+  for (const file of ['app/js/data.js', 'app/js/clock.js', 'app/js/alarms.js', 'app/js/timer.js', 'app/js/desktop.js']) {
+    vm.runInContext(read(file), context, { filename: file });
+  }
+  const run = (code) => vm.runInContext(code, context);
+
+  run("settings.timeZone = 'UTC'; alarms = []; snoozes = []; timer.running = false;");
+  const monday1600 = Date.UTC(2026, 11, 28, 16, 0, 0);
+  const monday1700 = Date.UTC(2026, 11, 28, 17, 0, 0);
+  const nextMonday1700 = Date.UTC(2027, 0, 4, 17, 0, 0);
+
+  run("alarms = [{ id: 'w', time: '17:00', label: 'Weekly', days: [1], date: '', enabled: true, sound: 'default' }];");
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), monday1700);
+  assert.equal(run(`computeNextWakeAt(${monday1700 + 30 * 60000})`), nextMonday1700);
+
+  run("alarms = [{ id: 'd', time: '17:00', label: 'Dated', days: [], date: '2026-12-28', enabled: true, sound: 'default' }];");
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), monday1700);
+  assert.equal(run(`computeNextWakeAt(${monday1700 + 30 * 60000})`), 0);
+
+  run("alarms = [{ id: 'l', time: '17:00', label: 'Legacy', days: [], date: '', enabled: true, sound: 'default' }];");
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), monday1700);
+  assert.equal(run(`computeNextWakeAt(${monday1700 + 30 * 60000})`), monday1700 + 86400000);
+
+  run("alarms = [{ id: 'off', time: '17:00', label: 'Off', days: [1], date: '', enabled: false, sound: 'default' }];");
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), 0);
+
+  run("settings.timeZone = 'America/New_York'; alarms = [{ id: 'ny', time: '17:00', label: 'NY', days: [], date: '2026-12-28', enabled: true, sound: 'default' }];");
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), Date.UTC(2026, 11, 28, 22, 0, 0));
+  assert.equal(run("zonedTimeToUtc(2026, 7, 1, 12, 0, 'America/New_York')"), Date.UTC(2026, 6, 1, 16, 0, 0));
+
+  run("settings.timeZone = 'custom'; settings.utcOffset = 2; alarms = [{ id: 'c', time: '17:00', label: 'Custom', days: [], date: '2026-12-28', enabled: true, sound: 'default' }];");
+  assert.equal(run(`computeNextWakeAt(${Date.UTC(2026, 11, 28, 14, 0, 0)})`), Date.UTC(2026, 11, 28, 15, 0, 0));
+
+  run("settings.timeZone = 'UTC'; alarms = []; snoozes = [{ id: 's', dueAt: " + (monday1600 + 5000) + " }]; timer.running = true; timer.endAt = " + (monday1600 + 2000) + ";");
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), monday1600 + 2000);
+  run('timer.running = false;');
+  assert.equal(run(`computeNextWakeAt(${monday1600})`), monday1600 + 5000);
 }
 
 console.log('Alarm tests passed.');
