@@ -32,10 +32,16 @@ function isDatedAlarmExpired(alarm, parts) {
   return alarm.time <= `${pad(parts.h)}:${pad(parts.m)}`;
 }
 
+function isValidAlarmTime(time) {
+  const match = /^(\d{2}):(\d{2})$/.exec(String(time || ''));
+  if (!match) return false;
+  return Number(match[1]) <= 23 && Number(match[2]) <= 59;
+}
+
 function sanitizeAlarms(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((a) => a && typeof a.time === 'string' && /^\d{2}:\d{2}$/.test(a.time))
+    .filter((a) => a && isValidAlarmTime(a.time))
     .map((a) => {
       const days = Array.isArray(a.days) ? a.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
       const date = days.length === 0 && parseAlarmDate(a.date) ? a.date : '';
@@ -68,6 +74,7 @@ function sanitizeSnoozes(raw) {
       sub: String(s.sub || '').slice(0, 120),
       sound: SOUND_NAMES.some(([id]) => id === s.sound) ? s.sound : 'default',
       dueAt: Number(s.dueAt),
+      snoozeCount: Math.max(0, Math.round(Number(s.snoozeCount) || 0)),
     }));
 }
 
@@ -579,7 +586,7 @@ function checkSnoozes(now) {
     enqueueRing({
       kind: snooze.kind === 'timer' ? 'timer' : 'alarm',
       title: snooze.title || 'Alarm',
-      sub: snooze.sub ? `${snooze.sub} - snoozed` : 'Snoozed',
+      sub: snooze.sub ? `${snooze.sub} · snoozed` : 'Snoozed',
       sound: snooze.sound || 'default',
       snoozeCount: Number(snooze.snoozeCount) || 0,
     });
@@ -702,7 +709,6 @@ function snoozeRing() {
       snoozeCount: nextCount,
     });
     saveSnoozes();
-    refreshAlarmSchedule();
     toast(`Snoozed for ${minutes} min.`);
   }
   refreshAlarmSchedule();

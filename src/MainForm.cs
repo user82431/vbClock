@@ -24,6 +24,7 @@ namespace VbClock
         private const string RunValueName = "vbClock";
         private const int WakePollMs = 15000;
         private const int SuspendDelayMs = 900;
+        private static readonly JavaScriptSerializer JsonSerializer = new JavaScriptSerializer();
 
         private readonly WebView2 webView;
         private readonly Label loadingLabel;
@@ -475,9 +476,8 @@ namespace VbClock
                     return;
                 }
 
-                JavaScriptSerializer serializer = new JavaScriptSerializer();
                 Dictionary<string, object> message =
-                    serializer.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+                    JsonSerializer.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
                 if (message == null)
                 {
                     return;
@@ -627,8 +627,7 @@ namespace VbClock
                 }
                 if (webView != null && webView.CoreWebView2 != null)
                 {
-                    JavaScriptSerializer serializer = new JavaScriptSerializer();
-                    webView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(status));
+                    webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(status));
                 }
             }
             catch
@@ -766,8 +765,7 @@ namespace VbClock
             {
                 if (webView == null || webView.CoreWebView2 == null) return;
                 ResumeWebViewIfNeeded();
-                JavaScriptSerializer serializer = new JavaScriptSerializer();
-                webView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(payload));
+                webView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
             }
             catch
             {
@@ -904,6 +902,8 @@ namespace VbClock
             string kind = message.TryGetValue("kind", out value) ? Convert.ToString(value) : "alarm";
             string title = message.TryGetValue("title", out value) ? Convert.ToString(value) : (kind == "timer" ? "Timer complete" : "Alarm");
             string sub = message.TryGetValue("sub", out value) ? Convert.ToString(value) : "";
+            if (!string.IsNullOrEmpty(title) && title.Length > 120) title = title.Substring(0, 120);
+            if (!string.IsNullOrEmpty(sub) && sub.Length > 200) sub = sub.Substring(0, 200);
 
             ResumeWebViewIfNeeded();
             ShowFromTray();

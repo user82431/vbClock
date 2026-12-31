@@ -240,14 +240,20 @@ function renderExtraTimers() {
   }
   extraTimers.forEach((t) => {
     const row = h('div', 'lap-item timer-row');
+    row.dataset.extraId = t.id;
     const left = h('div', 'timer-row-main');
     left.append(h('span', 'lap-name', t.label || 'Timer'));
-    left.append(h('span', 'muted small', t.running ? 'Running' : (t.done ? 'Done' : 'Paused')));
+    const status = h('span', 'muted small', t.running ? 'Running' : (t.done ? 'Done' : 'Paused'));
+    status.dataset.extraStatus = t.id;
+    left.append(status);
     row.append(left);
-    row.append(h('span', 'lap-total', formatDuration(extraTimerRemaining(t, now))));
+    const time = h('span', 'lap-total', formatDuration(extraTimerRemaining(t, now)));
+    time.dataset.extraTime = t.id;
+    row.append(time);
     const actions = h('div', 'timer-row-actions');
     const toggle = h('button', 'mini-btn', t.running ? 'Pause' : (extraTimerRemaining(t, now) <= 0 ? 'Restart' : 'Start'));
     toggle.type = 'button';
+    toggle.dataset.extraToggle = t.id;
     toggle.addEventListener('click', () => toggleExtraTimer(t.id));
     const del = h('button', 'icon-btn danger');
     del.type = 'button';
@@ -258,6 +264,22 @@ function renderExtraTimers() {
     actions.append(toggle, del);
     row.append(actions);
     list.append(row);
+  });
+}
+
+function updateExtraTimerRows() {
+  const now = Date.now();
+  extraTimers.forEach((t) => {
+    const remaining = extraTimerRemaining(t, now);
+    const status = $(`#timerList [data-extra-status="${t.id}"]`);
+    const statusText = t.running ? 'Running' : (t.done ? 'Done' : 'Paused');
+    if (status && status.textContent !== statusText) status.textContent = statusText;
+    const time = $(`#timerList [data-extra-time="${t.id}"]`);
+    const timeText = formatDuration(remaining);
+    if (time && time.textContent !== timeText) time.textContent = timeText;
+    const toggle = $(`#timerList [data-extra-toggle="${t.id}"]`);
+    const toggleText = t.running ? 'Pause' : (remaining <= 0 ? 'Restart' : 'Start');
+    if (toggle && toggle.textContent !== toggleText) toggle.textContent = toggleText;
   });
 }
 
@@ -314,9 +336,8 @@ function tickExtraTimers(now) {
       });
     }
   });
-  if (changed || extraTimers.some((t) => t.running)) {
-    renderExtraTimers();
-  }
+  if (changed) renderExtraTimers();
+  else if (extraTimers.some((t) => t.running)) updateExtraTimerRows();
 }
 
 function initQuickTimers() {

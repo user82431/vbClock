@@ -20,6 +20,7 @@ function setView(view) {
     updateTimerDisplay();
   }
   if (next === 'settings') syncSettingsUI();
+  if (next === 'clock') startClockLoop(); else stopClockLoop();
 }
 
 function heartbeat() {
@@ -37,6 +38,7 @@ function heartbeat() {
   if (settings.tickSound && !document.hidden && !isDesktopHidden()) playTick();
 
   if (timer.running && now >= timer.endAt) finishTimer();
+  if (typeof updateTimerDisplay === 'function') updateTimerDisplay();
 }
 
 let heartbeatTimer = 0;
@@ -44,7 +46,7 @@ let heartbeatTimer = 0;
 function scheduleHeartbeat() {
   if (heartbeatTimer) clearTimeout(heartbeatTimer);
   const hidden = document.hidden || isDesktopHidden();
-  const delay = hidden ? 15000 : 1000;
+  const delay = hidden ? 15000 : Math.max(50, 1000 - (Date.now() % 1000) + 5);
   heartbeatTimer = setTimeout(() => {
     heartbeatTimer = 0;
     heartbeat();

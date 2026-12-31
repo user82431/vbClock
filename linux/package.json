@@ -1,7 +1,7 @@
 {
   "name": "vbclock",
   "productName": "vbClock",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "A minimal, fully customizable clock, alarm and timer app.",
   "main": "main.js",
   "desktopName": "vbClock.desktop",

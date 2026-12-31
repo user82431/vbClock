@@ -35,7 +35,8 @@ function updateUpdaterUI() {
 
   if (checkBtn) {
     checkBtn.disabled = updaterBridgeKind === 'none' || busy;
-    checkBtn.textContent = updaterState.state === 'idle' ? 'Check for updates' : 'Check again';
+    checkBtn.textContent = (updaterState.state === 'idle' || updaterState.state === 'unsupported')
+      ? 'Check for updates' : 'Check again';
   }
 
   if (installBtn) {
@@ -134,7 +135,7 @@ function onUpdaterClick(event) {
   const button = event.target.closest('[data-update-action]');
   if (!button || button.disabled) return;
   if (button.dataset.updateAction === 'check') {
-    updaterManualPending = true;
+    updaterManualPending = updaterBridgeKind !== 'none';
     requestUpdateCheck(false);
   } else if (button.dataset.updateAction === 'install') {
     updaterManualPending = false;

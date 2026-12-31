@@ -184,7 +184,8 @@ function zoneDisplay() {
 
 /* ---------- applying settings ---------- */
 
-function applySettings() {
+function applySettings(changedKey) {
+  const full = changedKey === undefined;
   const accent = effectiveAccent();
   rootEl.dataset.theme = settings.theme;
   rootEl.dataset.wallpaper = settings.wallpaper;
@@ -197,20 +198,30 @@ function applySettings() {
   rootEl.style.setProperty('--clock-size', `${settings.clockSize}px`);
   rootEl.style.setProperty('--second-hand', settings.useAccentSecond ? 'var(--accent)' : settings.secondColor);
 
-  renderClockFace();
+  digitalCache.time = '';
+  digitalCache.date = '';
+  digitalCache.second = -1;
+
+  if (full || ['handStyle', 'numerals', 'ticks', 'faceRing', 'showSeconds'].includes(changedKey)) {
+    renderClockFace();
+  }
   syncClockVisibility();
   updateThemeButton();
   updateZoneChip();
 
-  if (typeof renderAlarms === 'function' && $('#alarmList')) renderAlarms();
+  if (full || changedKey === 'hour24') {
+    if (typeof renderAlarms === 'function' && $('#alarmList')) renderAlarms();
+  }
   if (typeof updateTimerDisplay === 'function' && $('#timerTime')) updateTimerDisplay();
   if (typeof syncSettingVisibility === 'function') syncSettingVisibility();
 
-  if (clockLoopRunning) {
+  if (clockLoopRunning && (full || ['showSeconds', 'smoothSeconds', 'reducedMotion'].includes(changedKey))) {
     stopClockLoop();
     startClockLoop();
   }
-  if (typeof refreshAlarmSchedule === 'function') refreshAlarmSchedule();
+  if (full || changedKey === 'timeZone' || changedKey === 'utcOffset') {
+    if (typeof refreshAlarmSchedule === 'function') refreshAlarmSchedule();
+  }
 
   // Let the Windows shell match its title bar to the app theme.
   if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
@@ -315,7 +326,7 @@ function rotateHand(selector, degrees) {
 
 /* ---------- clock rendering loop ---------- */
 
-let digitalCache = { time: '', date: '' };
+let digitalCache = { time: '', date: '', second: -1 };
 
 function updateDigital(parts) {
   const timeEl = $('#digitalTime');
@@ -344,6 +355,11 @@ let clockRafId = 0;
 let clockTimeoutId = 0;
 let clockLastSecond = -1;
 
+function isClockVisible() {
+  const view = $('#view-clock');
+  return Boolean(view && view.classList.contains('is-active'));
+}
+
 function renderClockFrame(now) {
   const parts = getLiveParts(now);
   const fraction = settings.smoothSeconds ? (now % 1000) / 1000 : 0;
@@ -353,16 +369,19 @@ function renderClockFrame(now) {
   rotateHand('#handMinute', (parts.m + seconds / 60) * 6);
   rotateHand('#handHour', (((parts.h % 12) + parts.m / 60 + seconds / 3600) % 12) * 30);
 
-  updateDigital(parts);
-  if (typeof updateTimerDisplay === 'function') updateTimerDisplay();
+  const second = Math.floor(now / 1000);
+  if (second !== digitalCache.second) {
+    digitalCache.second = second;
+    updateDigital(parts);
+  }
 }
 
 function scheduleClockFrame() {
   if (!clockLoopRunning || document.hidden) return;
   const now = Date.now();
-  // Only drive the SVG at display refresh rate when the sweeping second hand
-  // really needs it. Otherwise wake once per second instead of 60 times.
-  if (settings.showSeconds && settings.smoothSeconds && !settings.reducedMotion) {
+  // Only drive the SVG at display refresh rate when the sweeping second hand is
+  // visible and actually needs it. Otherwise wake once per second instead.
+  if (settings.showSeconds && settings.smoothSeconds && !settings.reducedMotion && isClockVisible()) {
     clockRafId = requestAnimationFrame(clockFrame);
     return;
   }
@@ -386,7 +405,7 @@ function clockFrame() {
 }
 
 function startClockLoop() {
-  if (clockLoopRunning || document.hidden) return;
+  if (clockLoopRunning || document.hidden || !isClockVisible()) return;
   clockLoopRunning = true;
   clockLastSecond = -1;
   clockFrame();
@@ -417,8 +436,8 @@ function updateThemeButton() {
 function toggleTheme() {
   settings.theme = settings.theme === 'dark' ? 'light' : 'dark';
   saveSettings();
-  applySettings();
-  if (typeof syncSettingsUI === 'function') syncSettingsUI();
+  applySettings('theme');
+  if (typeof syncSettingsUI === 'function') syncSettingsUI('theme');
 }
 
 function updateZoneChip() {

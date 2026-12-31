@@ -99,3 +99,4 @@ assert.ok(!/v1\.zip/i.test(notes), 'release notes must not reference the v1 ZIP'
 assert.ok(notes.includes(`vbClock ${version}`), 'release notes must mention the current version');
 
 console.log(`Version checks passed for vbClock ${version} (assembly ${assemblyVersion}).`);
+

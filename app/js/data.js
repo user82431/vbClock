@@ -247,9 +247,9 @@ const VIEW_META = {
 
 function formatOffset(value) {
   const sign = value < 0 ? '−' : '+';
-  const abs = Math.abs(value);
-  const hours = Math.floor(abs);
-  const minutes = Math.round((abs - hours) * 60);
+  const totalMinutes = Math.round(Math.abs(value) * 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
   return `UTC${sign}${hours}${minutes ? ':' + pad(minutes) : ''}`;
 }
 

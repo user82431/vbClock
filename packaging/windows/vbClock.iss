@@ -2,7 +2,7 @@
 ; Built by packaging\windows\build-installer.ps1.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.0"
+  #define MyAppVersion "2.3.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\.build\installer\stage"

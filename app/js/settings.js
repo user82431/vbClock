@@ -293,17 +293,28 @@ function syncSettingVisibility() {
   });
 }
 
-function syncSettingsUI() {
+function syncSettingsUI(changedKey) {
   const root = $('#settingsRoot');
   if (!root) return;
+  const sel = (base) => changedKey ? `${base}[data-key="${changedKey}"]` : `${base}[data-key]`;
+  const rowSelector = changedKey === undefined
+    ? '.setting-row[data-key]'
+    : (changedKey === 'theme'
+      ? '.setting-row[data-key="theme"], .setting-row[data-key="accent"]'
+      : `.setting-row[data-key="${changedKey}"]`);
 
-  $$('.segment[data-key]', root).forEach((button) => {
+  $$(sel('.segment'), root).forEach((button) => {
     const active = String(settings[button.dataset.key]) === button.dataset.value;
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', String(active));
   });
 
-  $$('.setting-row[data-key]', root).forEach((row) => {
+  $$(sel('select'), root).forEach((select) => {
+    const value = String(settings[select.dataset.key]);
+    if (select.value !== value) select.value = value;
+  });
+
+  $$(rowSelector, root).forEach((row) => {
     const key = row.dataset.key;
     const item = ITEM_BY_KEY.get(key);
     const range = row.querySelector('input[type="range"][data-key]');
@@ -318,23 +329,44 @@ function syncSettingsUI() {
     if (toggle) toggle.checked = Boolean(settings[key]);
   });
 
-  $$('.setting-row[data-key] .swatch', root).forEach((swatch) => {
+  $$(changedKey === undefined ? '.setting-row[data-key] .swatch' : `.setting-row[data-key="${changedKey}"] .swatch`, root).forEach((swatch) => {
     const row = swatch.closest('.setting-row[data-key]');
     const key = row ? row.dataset.key : 'accent';
     swatch.classList.toggle('is-active', String(settings[key]) === swatch.dataset.color);
   });
 
-  const customName = $('#customSoundName');
-  if (customName) customName.textContent = settings.alarmSoundCustomName || (typeof getCustomSoundName === 'function' && getCustomSoundName()) || 'No file selected';
+  if (changedKey === undefined || changedKey === 'alarmSoundCustomName') {
+    const customName = $('#customSoundName');
+    if (customName) customName.textContent = settings.alarmSoundCustomName || (typeof getCustomSoundName === 'function' && getCustomSoundName()) || 'No file selected';
+  }
 
   syncSettingVisibility();
 }
 
+let saveSettingsTimer = 0;
+function flushSettingsSave() {
+  if (!saveSettingsTimer) return;
+  clearTimeout(saveSettingsTimer);
+  saveSettingsTimer = 0;
+  saveSettings();
+}
+
+function scheduleSaveSettings() {
+  if (saveSettingsTimer) return;
+  saveSettingsTimer = setTimeout(flushSettingsSave, 120);
+}
+
+window.addEventListener('pagehide', flushSettingsSave);
+window.addEventListener('beforeunload', flushSettingsSave);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushSettingsSave();
+});
+
 function updateSetting(key, value) {
   settings[key] = value;
-  saveSettings();
-  applySettings();
-  syncSettingsUI();
+  scheduleSaveSettings();
+  applySettings(key);
+  syncSettingsUI(key);
 
   if (key === 'timerDefault' && typeof onTimerDefaultChanged === 'function') {
     onTimerDefaultChanged();
@@ -437,7 +469,7 @@ async function pickCustomSound() {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'audio/*';
-  input.addEventListener('change', async () => {
+  const onChange = async () => {
     const file = input.files && input.files[0];
     if (!file) return;
     try {
@@ -453,7 +485,9 @@ async function pickCustomSound() {
     } catch (err) {
       toast('Could not load that audio file.');
     }
-  }, { once: true });
+  };
+  input.addEventListener('change', onChange, { once: true });
+  input.addEventListener('cancel', () => input.removeEventListener('change', onChange), { once: true });
   input.click();
 }
 
@@ -495,6 +529,7 @@ function importData() {
         renderSettings();
         renderAlarms();
         if (typeof onTimerDefaultChanged === 'function') onTimerDefaultChanged();
+        if (typeof onAutoUpdateChanged === 'function') onAutoUpdateChanged(Boolean(settings.autoUpdate));
         if (typeof onStartWithSystemChanged === 'function') {
           onStartWithSystemChanged(Boolean(settings.startWithSystem));
         }
@@ -511,8 +546,13 @@ function importData() {
   input.click();
 }
 
-function resetAllData() {
+async function resetAllData() {
   if (!window.confirm('Reset all vbClock settings and alarms? This cannot be undone.')) return;
+  try {
+    if (typeof clearCustomSoundFile === 'function') await clearCustomSoundFile();
+  } catch (err) {
+    /* ignore */
+  }
   try {
     localStorage.removeItem(KEY_SETTINGS);
     localStorage.removeItem(KEY_ALARMS);

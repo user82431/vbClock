@@ -5,20 +5,44 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $webView2Version = '1.0.4370.26'
 $webView2Sha512 = 'EB2FAF9A00433FFD5879266242DF494528F7C397DF7622FFBAEFD2C08437852832BEA727446BA784EBF01861B958EAC3A75E741BA30FF098D11BC02D5B9159E7'
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$roslynVersion = '4.14.0'
+$roslynSha512 = '879184C42DDFC747E6D2A1F0F2B43ACB9734BA4E9C0A202CA2B2E5F47ABFF55968B44BECBFFA16EB444DA3C1CE600A6FEBA90DA89AB8060FD391202C8100306D'
 $libDir = Join-Path $root 'lib'
 $icon = Join-Path $root 'assets\vbclock.ico'
 $manifest = Join-Path $root 'src\app.manifest'
 $exe = Join-Path $root 'vbClock.exe'
 
-if (-not (Test-Path $csc)) {
-    throw "C# compiler not found at $csc"
-}
 if (-not (Test-Path (Join-Path $root 'app\index.html'))) {
     throw "app\index.html is missing."
 }
 if (-not (Test-Path $icon)) {
     & (Join-Path $root 'tools\make-icon.ps1')
+}
+
+# Use the pinned Roslyn compiler so builds are deterministic (identical inputs
+# produce identical binaries, which also reduces antivirus false positives).
+$buildDir = Join-Path $root '.build'
+$roslynDir = Join-Path $buildDir 'roslyn'
+$roslynPackage = Join-Path $roslynDir 'roslyn.nupkg'
+$roslynExpanded = Join-Path $roslynDir 'expanded'
+$csc = Join-Path $roslynExpanded 'tasks\net472\csc.exe'
+New-Item -ItemType Directory -Force -Path $roslynDir | Out-Null
+
+if (-not (Test-Path $roslynPackage)) {
+    Write-Output 'Fetching the pinned Roslyn compiler...'
+    $roslynUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.net.compilers.toolset/$roslynVersion/microsoft.net.compilers.toolset.$roslynVersion.nupkg"
+    Invoke-WebRequest -Uri $roslynUrl -OutFile $roslynPackage -UseBasicParsing -TimeoutSec 180
+}
+$roslynHash = (Get-FileHash -Path $roslynPackage -Algorithm SHA512).Hash
+if ($roslynHash -ne $roslynSha512) {
+    Remove-Item -Force $roslynPackage -ErrorAction SilentlyContinue
+    throw 'Roslyn compiler package hash verification failed.'
+}
+if (-not (Test-Path $csc)) {
+    Expand-Archive -Path $roslynPackage -DestinationPath $roslynExpanded -Force
+}
+if (-not (Test-Path $csc)) {
+    throw "Roslyn C# compiler not found at $csc"
 }
 
 New-Item -ItemType Directory -Force -Path $libDir | Out-Null
@@ -29,7 +53,6 @@ $loaderDll = Join-Path $libDir 'WebView2Loader.dll'
 
 if (-not (Test-Path $coreDll) -or -not (Test-Path $formsDll) -or -not (Test-Path $loaderDll)) {
     Write-Output 'Fetching the WebView2 SDK...'
-    $buildDir = Join-Path $root '.build'
     $package = Join-Path $buildDir 'webview2.zip'
     $expanded = Join-Path $buildDir 'webview2'
     New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
@@ -75,6 +98,7 @@ $arguments = @(
     '/target:winexe',
     '/platform:x64',
     '/optimize+',
+    '/deterministic+',
     '/nowarn:1701,1702',
     "/out:$exe",
     "/win32icon:$icon",

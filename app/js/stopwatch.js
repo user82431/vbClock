@@ -44,7 +44,7 @@ function startStopwatchLoop() {
   swRaf = requestAnimationFrame(tick);
 }
 
-function renderStopwatch() {
+function renderStopwatchControls() {
   const timeEl = $('#stopwatchTime');
   if (!timeEl) return;
   renderStopwatchDisplay();
@@ -55,8 +55,21 @@ function renderStopwatch() {
   $('#swCopy').disabled = swElapsed === 0 && swLaps.length === 0;
   const count = $('#lapCount');
   if (count) count.textContent = swLaps.length ? `${swLaps.length} lap${swLaps.length === 1 ? '' : 's'}` : '';
+}
+
+function renderStopwatch() {
+  if (!$('#stopwatchTime')) return;
+  renderStopwatchControls();
   renderLaps();
   if (swRunning) startStopwatchLoop(); else stopStopwatchLoop();
+}
+
+function lapRow(n, lap) {
+  const row = h('div', 'lap-item');
+  row.append(h('span', 'lap-name', `Lap ${n}`));
+  row.append(h('span', 'lap-split', `+${formatStopwatch(lap.split)}`));
+  row.append(h('span', 'lap-total', formatStopwatch(lap.total)));
+  return row;
 }
 
 function renderLaps() {
@@ -67,15 +80,9 @@ function renderLaps() {
     list.append(h('div', 'empty-state', 'No laps yet.'));
     return;
   }
-  const laps = [...swLaps].reverse();
-  laps.forEach((lap, idx) => {
-    const row = h('div', 'lap-item');
-    const n = swLaps.length - idx;
-    row.append(h('span', 'lap-name', `Lap ${n}`));
-    row.append(h('span', 'lap-split', `+${formatStopwatch(lap.split)}`));
-    row.append(h('span', 'lap-total', formatStopwatch(lap.total)));
-    list.append(row);
-  });
+  const frag = document.createDocumentFragment();
+  for (let i = swLaps.length - 1; i >= 0; i--) frag.append(lapRow(i + 1, swLaps[i]));
+  list.append(frag);
 }
 
 function tickStopwatch(now) {
@@ -107,7 +114,15 @@ function lapStopwatch() {
   const total = stopwatchNow(now);
   const prev = swLaps.length ? swLaps[swLaps.length - 1].total : 0;
   swLaps.push({ total, split: total - prev });
-  renderStopwatch();
+  // Insert just the new row so a long lap list never reflows or loses its scroll position.
+  const list = $('#lapList');
+  if (list) {
+    const empty = list.querySelector('.empty-state');
+    if (empty) empty.remove();
+    list.prepend(lapRow(swLaps.length, swLaps[swLaps.length - 1]));
+    list.scrollTop = 0;
+  }
+  renderStopwatchControls();
 }
 
 function resetStopwatch() {

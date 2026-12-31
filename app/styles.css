@@ -1589,6 +1589,32 @@ input[type="range"]::-moz-range-thumb {
 
 /* stopwatch / quick timers / bedside / extras */
 .stopwatch-display { text-align:center; padding:20px 0 8px; }
+/* Anchor the display and the four buttons; only the lap rows scroll as laps pile up. */
+#view-stopwatch .timer-wrap {
+  justify-content: flex-start;
+  padding-top: clamp(16px, 6dvh, 56px);
+}
+#view-stopwatch .timer-controls .primary-btn,
+#view-stopwatch .timer-controls .ghost-btn {
+  width: 112px;
+  min-width: 112px;
+}
+#view-stopwatch .list-card {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#view-stopwatch .lap-list {
+  height: clamp(120px, 28dvh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 4px;
+}
+#view-stopwatch .lap-list > * {
+  flex: 0 0 auto;
+}
 .lap-list,.timer-list { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
 .lap-item { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--surface-2); }
 .lap-name { font-weight:600; min-width:70px; }

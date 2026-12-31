@@ -200,9 +200,9 @@ npm run dist:linux            # builds dist/linux/*.deb, *.rpm and *.AppImage
 On a Linux machine, the package tests can be run directly:
 
 ```bash
-bash packaging/linux/test-deb.sh dist/linux/vbClock-2.2.0-amd64.deb 2.2.0
-bash packaging/linux/test-appimage.sh dist/linux/vbClock-2.2.0-x86_64.AppImage
-bash packaging/linux/test-containers.sh 2.2.0   # needs Docker; Ubuntu 24.04 + Fedora 42 containers
+bash packaging/linux/test-deb.sh dist/linux/vbClock-2.3.0-amd64.deb 2.3.0
+bash packaging/linux/test-appimage.sh dist/linux/vbClock-2.3.0-x86_64.AppImage
+bash packaging/linux/test-containers.sh 2.3.0   # needs Docker; Ubuntu 24.04 + Fedora 42 containers
 ```
 
 The Electron shell serves `app/` through a privileged `app://vbclock` scheme,
@@ -220,10 +220,10 @@ window is hidden.
   without creating a release (dry run).
 - **Tag push `v*`** - additionally verifies that the tag matches `VERSION`,
   refuses to overwrite an existing release, generates `SHA256SUMS.txt` and
-  publishes **vbClock v2.2.0** for tag `v2.2.0` with:
-  `vbClock-Setup.exe`, `vbClock-2.2.0-amd64.deb`, `vbClock-2.2.0-x86_64.rpm`,
-  `vbClock-2.2.0-x86_64.AppImage` and `SHA256SUMS.txt`. The earlier `v2.0.0`
-  release stays available unchanged.
+  publishes **vbClock v2.3.0** for tag `v2.3.0` with:
+  `vbClock-Setup.exe`, `vbClock-2.3.0-amd64.deb`, `vbClock-2.3.0-x86_64.rpm`,
+  `vbClock-2.3.0-x86_64.AppImage` and `SHA256SUMS.txt`. The earlier `v2.0.0`
+  and `v2.1.0` releases stay available unchanged.
 
 Jobs:
 
