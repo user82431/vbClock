@@ -10,20 +10,37 @@ everything your own. It is a **desktop app**, not a website.
   makes no external network calls and has no runtime npm dependencies. Only the
   optional update checker contacts GitHub Releases; no telemetry is sent.
 
+## Screenshots
+
+| Light mode | Dark mode |
+|---|---|
+| ![vbClock clock in light mode](docs/screenshots/clock-light.png) | ![vbClock clock in dark mode](docs/screenshots/clock-dark.png) |
+
+| Alarms | Stopwatch |
+|---|---|
+| ![vbClock alarm form and list](docs/screenshots/alarms.png) | ![vbClock stopwatch with laps](docs/screenshots/stopwatch.png) |
+
+| Timer | Quick timers | Settings (dark) |
+|---|---|---|
+| ![vbClock countdown timer](docs/screenshots/timer.png) | ![vbClock labeled quick timers](docs/screenshots/quick-timers.png) | ![vbClock settings in dark mode](docs/screenshots/settings-dark.png) |
+
 ## Features
 
 - **Analog clock** — clean, readable face with customizable hands, numerals, ticks, ring, size, and second-hand behavior.
 - **Country / time zone clock** — follow local time, pick from curated world time zones, or set a custom UTC offset.
 - **Digital time & date** — optional digital readout with 12/24-hour format and date display.
-- **Alarms** - create one-time alarms for a specific date or weekly alarms with repeat days, labels, per-alarm sounds, snooze, edit any existing alarm, and a ringing overlay.
+- **Alarms** - create one-time alarms for a specific date or weekly alarms with repeat days, labels, per-alarm sounds, snooze, edit any existing alarm, and a ringing overlay. Optional custom alarm audio, snooze limits, gradual volume fade-in and a math dismiss challenge help with heavy sleeping.
 - **Timer** - countdown timer with presets, progress ring, pause/resume/reset, and completion alert.
+- **Multiple quick timers** - run parallel labeled timers (`+30s`, `+1m`, `+5m`, `+10m`) with pause, restart and remove.
+- **Stopwatch** - start/pause/resume, lap splits, reset and copy results; the four control buttons stay fixed while laps scroll in their own list.
+- **Bedside mode** - dimmed full-screen clock showing the time, date and next alarm; exit with Escape or the on-screen button.
 - **Tray and background mode** - closing the window keeps vbClock in the system tray/notification area so alarms and timers can still ring; the tray menu can open or quit the app.
 - **Start with system** - optional setting to launch vbClock at sign-in/startup and keep it ready in the tray.
 - **Low-overhead background mode** - when hidden, vbClock pauses clock rendering and uses native wake scheduling so alarms/timers still fire without keeping the UI busy.
 - **Settings** — customize practically everything:
   - Appearance: light/dark theme, accent color, background, font, corner roundness, density, reduced motion
   - Clock face: time zone, custom UTC offset, clock size, hand style, numerals, ticks, outer ring, seconds/smooth sweep, 24-hour time, digital/date toggles, second-hand color, audible ticking
-  - Alarms & sound: default alarm sound, volume, snooze length
+  - Alarms & sound: default alarm sound, custom audio file, volume, gradual fade-in, snooze length/limit, dismiss challenge
   - Timer: default length, timer sound
   - Background & startup: start with system
   - Updates: automatic update checks, manual check, install status
@@ -34,7 +51,7 @@ everything your own. It is a **desktop app**, not a website.
 
 ## Install
 
-Download the latest release from the public **Releases** page:
+Download the latest release (**v2.3.0**) from the public **Releases** page:
 https://github.com/user82431/vbClock/releases
 
 | Platform | Package | Notes |
@@ -78,8 +95,9 @@ and `update-status.json` are kept under `%LOCALAPPDATA%\vbClock\updates`.
 | Windows | `%LOCALAPPDATA%\vbClock\WebView2` (WebView2 local storage) | `%LOCALAPPDATA%\vbClock\window.ini` |
 | Linux / Electron | `~/.config/vbClock` (Chromium local storage) | `~/.config/vbClock/window-state.json` |
 
-Settings → **Your data** can export and import `vbclock-backup.json`. Alarm and
-timer sounds are generated with Web Audio; no audio files are bundled.
+Settings → **Your data** can export and import `vbclock-backup.json`. Built-in
+alarm and timer sounds are generated with Web Audio; an optional custom alarm
+audio file is stored locally in IndexedDB (`vbclock-audio`), never uploaded.
 
 ## Build from source
 
@@ -88,11 +106,12 @@ timer sounds are generated with Web Audio; no audio files are bundled.
 - **All platforms:** Git and Node.js 22 or newer (used for version checks and
   the Electron tooling). The current Linux lockfile was generated with Node 26
   and npm 11.
-- **Windows:** PowerShell 7, the .NET Framework 4 C# compiler included with
-  Windows, and [Inno Setup 6.7.4](https://jrsoftware.org/isdl.php). The build
-  scripts download the pinned WebView2 SDK (SHA-512 verified) and Microsoft's
-  official WebView2 Evergreen Standalone Installer (x64; Authenticode and
-  SHA-256 verified) on first use.
+- **Windows:** PowerShell 7, the pinned Roslyn 4.14.0 C# compiler (downloaded
+  and SHA-512 verified by `build.ps1` for deterministic builds) and
+  [Inno Setup 6.7.4](https://jrsoftware.org/isdl.php). The build scripts also
+  download the pinned WebView2 SDK (SHA-512 verified) and Microsoft's official
+  WebView2 Evergreen Standalone Installer (x64; Authenticode and SHA-256
+  verified) on first use.
 - **Linux packaging:** Node.js, npm, `rpm`, `fakeroot`, `dpkg`, and the usual
   Electron build libraries. `.github/workflows/release.yml` installs them on
   Ubuntu 22.04.
@@ -253,6 +272,7 @@ vbClock/
 │   ├── index.html
 │   └── styles.css
 ├── assets/vbclock.ico           # Windows app/setup icon
+├── docs/screenshots/            # Light/dark mode and feature screenshots
 ├── linux/                       # Electron shell and Linux packaging
 │   ├── main.js                  # Window, app:// protocol, IPC, security, smoke test
 │   ├── preload.js               # Minimal contextBridge for theme and update state
